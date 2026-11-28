@@ -1009,6 +1009,55 @@
         outline-offset: 1px;
     }
 
+    .case-add {
+        height: 28px;
+        margin-left: 10px;
+        padding: 0 9px;
+        border: 1px dashed var(--line-strong);
+        border-radius: 4px;
+        background: none;
+        color: var(--accent);
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 12.5px;
+    }
+
+    .case-add:hover {
+        border-color: var(--accent);
+    }
+
+    .own-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+    }
+
+    .own-arg {
+        display: block;
+        margin-bottom: 10px;
+    }
+
+    .own-input {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        margin-top: 4px;
+        border: 1px solid var(--line-strong);
+        color: var(--ink);
+        resize: vertical;
+    }
+
+    .own-input:focus {
+        border-color: var(--accent);
+        outline: none;
+    }
+
+    .own-head .link-btn:disabled {
+        color: var(--muted);
+        cursor: default;
+    }
+
     .case-detail {
         flex: 1;
         min-width: 0;
@@ -1414,6 +1463,8 @@ const SAVE_FORMAT = 'practice-v1';
 const HISTORY_LIMIT = 3000;
 const CASE_SILENCE_MS = 4000;
 const EXAMPLES_COUNT = 3;
+const OWN_INPUT_PAUSE_MS = 400;
+const OWN_INPUT_ROWS_MAX = 16;
 const PHP_RUN_LIMIT_MS = 15000;
 const DIAGRAM_NODES_LIMIT = 160;
 const LEVEL_NAMES = ['', 'Easy', 'Medium', 'Hard'];
@@ -1447,6 +1498,9 @@ let toast_timer = 0;
 let toast_undo = null;
 let run_seq = 0;
 let php_job_seq = 0;
+let own_run_seq = 0;
+let own_case_seq = 0;
+let own_timer = 0;
 const worker_by_slot = {};
 let php_runner = null;
 let history_open_time = null;
@@ -1463,6 +1517,7 @@ const state = {
     drafts: {},
     solved: {},
     history: [],
+    own_cases_by_topic_uid: {},
     pane: 'task',
     split: 0.5,
     cases: [],
@@ -1540,6 +1595,8 @@ function events_wire()
     document.getElementById('submit-btn').addEventListener('click', click_submit);
     document.getElementById('reset-btn').addEventListener('click', click_reset);
     document.getElementById('case-chips').addEventListener('click', click_case_chips);
+    document.getElementById('case-detail').addEventListener('click', click_case_detail);
+    document.getElementById('case-detail').addEventListener('input', input_case_detail);
     document.getElementById('topic-hints').addEventListener('click', click_hints);
     document.getElementById('topic-solution').addEventListener('click', click_solution);
     document.getElementById('history-body').addEventListener('click', click_history);
@@ -1568,6 +1625,9 @@ function topic_open(uid)
     state.is_solution_shown = false;
     state.lang = ((state.lang_wanted === 'php') && topic.solution_php) ? 'php' : 'js';
     state.cases = topic.cases.map(v => ({item: v, status: 'idle', expected: undefined, actual: undefined, args: v.args, message: null, logs: []}));
+    for (const own of own_cases_of(topic)) {
+        state.cases.push(own_case_make(topic, own.sources));
+    }
     state.case_index = 0;
     state.run_status = 'idle';
     state.run_indexes = [];
@@ -1580,6 +1640,7 @@ function topic_open(uid)
     refresh_run_summary();
     storage_write_soon();
     expected_fill(topic);
+    own_expected_fill();
 }
 
 function topics_index_by_uid(topics)
@@ -1846,7 +1907,7 @@ function tests_run(mode)
         return;
     }
     const run_id = ++run_seq;
-    const cases = indexes.map(v => topic.cases[v]);
+    const cases = indexes.map(v => state.cases[v].item);
     const job = {run_id, source: code, reference: topic.solution, fn: topic.fn, observe: topic.observe, check: topic.check, is_pure: topic.is_pure, cases, time_limit_ms: time_limit_of(topic)};
     worker_run(job, function (message) {
         if (run_id !== run_seq) {
@@ -1860,16 +1921,19 @@ function tests_run(mode)
     });
 }
 
-/* Run takes the examples, the first tests of a topic, and the test shown beside the editor; Submit takes them all */
+/* Run takes the examples, the first tests of a topic, the test shown beside the editor and the author's own;
+   Submit takes every test of the topic, and none of the author's: they are his checks, not the topic's */
 function case_indexes_of_run(mode)
 {
+    const topic_count = topic_find_active().cases.length;
     if (mode === 'submit') {
-        return [...state.cases.keys()];
+        return [...state.cases.keys()].slice(0, topic_count);
     }
-    const out = [...state.cases.keys()].slice(0, EXAMPLES_COUNT);
+    const out = [...state.cases.keys()].filter(v => (v < EXAMPLES_COUNT) || (v >= topic_count));
     if (!out.includes(state.case_index)) {
         out.push(state.case_index);
     }
+    out.sort((a, b) => a - b);
     return out;
 }
 
@@ -1939,7 +2003,7 @@ function time_limit_of(topic)
 /* runs a job in a Worker of its own; a case silent for too long ends the Worker, and the run with it */
 function worker_run(job, on_case)
 {
-    const slot = job.is_reference_only ? 'expected' : 'attempt';
+    const slot = job.slot || (job.is_reference_only ? 'expected' : 'attempt');
     if (worker_by_slot[slot]) {
         worker_by_slot[slot].finish(null);
     }
@@ -1995,7 +2059,7 @@ function worker_run(job, on_case)
 async function php_tests_run(topic, code, indexes)
 {
     const run_id = ++run_seq;
-    const cases = indexes.map(v => topic.cases[v]);
+    const cases = indexes.map(v => state.cases[v].item);
     const prepared = [];
     await worker_run({run_id, source: '', reference: topic.solution, fn: topic.fn, observe: topic.observe, check: topic.check, is_pure: topic.is_pure, cases, time_limit_ms: time_limit_of(topic), is_reference_only: true}, function (message) {
         prepared[message.index] = message;
@@ -2003,10 +2067,20 @@ async function php_tests_run(topic, code, indexes)
     if (run_id !== run_seq) {
         return;
     }
+    const runnable = [];
+    for (const [i, index] of indexes.entries()) {
+        const reference = prepared[i];
+        if (reference && (reference.status === 'error')) {
+            case_result_set(index, {status: 'error', message: reference.message, logs: []});
+        }
+        else if (reference) {
+            runnable.push({index, reference});
+        }
+    }
     const harness = php_harness_render(topic);
     const files = [
         {path: 'snippets/solution.php', content: code},
-        {path: 'snippets/cases.json', content: JSON.stringify(prepared.map(v => v.args))},
+        {path: 'snippets/cases.json', content: JSON.stringify(runnable.map(v => v.reference.args))},
     ];
     const result = await php_run(harness, files);
     if (run_id !== run_seq) {
@@ -2014,22 +2088,21 @@ async function php_tests_run(topic, code, indexes)
     }
     const observed_by_index = php_cases_from_stdout(result.stdout || '');
     const crash = crash_text_from_php(result);
-    prepared.forEach(function (reference, i) {
-        const index = indexes[i];
+    for (const [i, {index, reference}] of runnable.entries()) {
         const observed = observed_by_index[i];
         if (!observed) {
             case_result_set(index, {status: 'error', expected: reference.expected, message: crash || 'The script stopped before this case.', logs: []});
-            return;
+            continue;
         }
         const logs = observed.output ? observed.output.split('\n').filter(Boolean) : [];
         if (observed.error) {
             case_result_set(index, {status: 'error', expected: reference.expected, message: observed.error, logs});
-            return;
+            continue;
         }
         const is_matched = is_value_equal(observed.observed, reference.expected);
         const message = is_matched ? flaw_text_from_php(topic, observed) : null;
         case_result_set(index, {status: (is_matched && !message) ? 'pass' : 'fail', expected: reference.expected, actual: observed.observed, message, logs});
-    });
+    }
     run_finish(topic, 'php', code);
 }
 
@@ -2375,6 +2448,7 @@ function state_assign(saved)
     state.drafts = is_object(saved.drafts) ? saved.drafts : {};
     state.solved = is_object(saved.solved) ? saved.solved : {};
     state.history = Array.isArray(saved.history) ? saved.history.filter(is_run_valid) : [];
+    state.own_cases_by_topic_uid = is_object(saved.own_cases_by_topic_uid) ? saved.own_cases_by_topic_uid : {};
     if (typeof saved.topic_uid === 'string') {
         state.topic_uid = saved.topic_uid;
     }
@@ -2397,7 +2471,7 @@ function is_run_valid(run)
 
 function saved_from_state()
 {
-    return {topic_uid: state.topic_uid, lang: state.lang_wanted, drafts: state.drafts, solved: state.solved, history: state.history};
+    return {topic_uid: state.topic_uid, lang: state.lang_wanted, drafts: state.drafts, solved: state.solved, history: state.history, own_cases_by_topic_uid: state.own_cases_by_topic_uid};
 }
 
 function storage_write()
@@ -3039,14 +3113,15 @@ function refresh_run_summary()
         summary.textContent = `${passed} of ${total} passed`;
         break;
     default:
-        summary.textContent = `${format_count(state.cases.length, 'test', 'tests')} to pass`;
+        summary.textContent = `${format_count(topic_find_active().cases.length, 'test', 'tests')} to pass`;
     }
     refresh_lang();
 }
 
-/* the examples first, then the other tests, each a numbered chip in the colour of its result */
+/* the examples first, then the other tests, then the author's own, each a numbered chip in the colour of its result */
 function refresh_cases()
 {
+    const topic = topic_find_active();
     const html = [];
     for (const [index, item] of state.cases.entries()) {
         if (index === 0) {
@@ -3055,7 +3130,13 @@ function refresh_cases()
         if (index === EXAMPLES_COUNT) {
             html.push('<span class="chips-label">Tests</span>');
         }
+        if (index === topic.cases.length) {
+            html.push('<span class="chips-label">Yours</span>');
+        }
         html.push(render_case_chip(item, index));
+    }
+    if (is_own_input_open(topic)) {
+        html.push('<button class="case-add" data-case-add="1" title="A test of your own: paste or type an input, and the reference solution shows what is expected for it">+ Your input</button>');
     }
     document.getElementById('case-chips').innerHTML = html.join('');
     refresh_case_detail();
@@ -3077,11 +3158,18 @@ function render_case_chip(item, index)
 
 function format_case_name(index)
 {
+    if (state.cases[index].item.is_own) {
+        return `Your test ${index + 1}`;
+    }
     return (index < EXAMPLES_COUNT) ? `Example ${index + 1}` : `Test ${index + 1}`;
 }
 
 function click_case_chips(event)
 {
+    if (event.target.closest('[data-case-add]')) {
+        own_case_add();
+        return;
+    }
     const chip = event.target.closest('[data-case]');
     if (!chip) {
         return;
@@ -3097,6 +3185,11 @@ function refresh_case_detail()
 {
     const box = document.getElementById('case-detail');
     const item = state.cases[state.case_index];
+    if (item && item.item.is_own) {
+        refresh_own_case_detail(box, item);
+        return;
+    }
+    delete box.dataset.ownCase;
     if (!item) {
         box.innerHTML = '';
         return;
@@ -3105,19 +3198,28 @@ function refresh_case_detail()
     if (item.item.note) {
         html.push(`<p class="detail-note">${render_text(item.item.note)}</p>`);
     }
-    if (item.message) {
-        html.push(`<div class="message">${esc(item.message)}</div>`);
+    html.push(render_case_outcome(item));
+    html.push(`<div class="detail-input">${render_case_diagram(item)}${render_case_args(item)}</div>`);
+    box.innerHTML = html.join('');
+}
+
+/* what went wrong, the expected value beside the result, and what the code printed */
+function render_case_outcome(item)
+{
+    const html = [];
+    const message = item.message || item.reference_problem;
+    if (message) {
+        html.push(`<div class="message">${esc(message)}</div>`);
     }
     const actual_class = (item.status === 'pass') ? 'is-pass' : (((item.status === 'fail') || (item.status === 'error')) ? 'is-fail' : '');
-    const expected_html = (item.expected === undefined) ? '<div class="mono">working it out…</div>' : render_value_box(item.expected, '');
+    const expected_html = (item.expected === undefined) ? `<div class="mono">${item.reference_problem ? 'none: see above' : 'working it out…'}</div>` : render_value_box(item.expected, '');
     const actual_html = (item.actual === undefined) ? `<div class="mono ${actual_class}">${esc(format_missing_actual(item))}</div>` : render_value_box(item.actual, actual_class);
     const is_stacked = [item.expected, item.actual].some(v => is_object(v) && format_value(v).includes('\n'));
     html.push(`<div class="pair${is_stacked ? ' is-stacked' : ''}"><div><span class="pair-label">Expected</span>${expected_html}</div><div><span class="pair-label">Your result</span>${actual_html}</div></div>`);
     if (item.logs.length) {
         html.push(`<div class="logs"><span class="pair-label">Printed</span><div class="mono">${esc(item.logs.join('\n'))}</div></div>`);
     }
-    html.push(`<div class="detail-input">${render_case_diagram(item)}${render_case_args(item)}</div>`);
-    box.innerHTML = html.join('');
+    return html.join('');
 }
 
 /* a tree is drawn, the value itself one click away; an edit draws the tree after the call under what was returned */
@@ -3185,6 +3287,197 @@ function render_case_diagram(item)
         }
     }
     return '';
+}
+
+/* ---------- the author's own tests: an input he writes, what is expected for it from the reference solution ---------- */
+
+/* a topic whose tests all start from a node of a tree, not from args, takes no input of his */
+function is_own_input_open(topic)
+{
+    return topic.cases.some(v => (v.kind || 'plain') === 'plain');
+}
+
+/* the ones kept for a topic, as long as they still fit its args */
+function own_cases_of(topic)
+{
+    const owns = state.own_cases_by_topic_uid[topic.uid];
+    if (!Array.isArray(owns) || !is_own_input_open(topic)) {
+        return [];
+    }
+    return owns.filter(v => is_object(v) && Array.isArray(v.sources) && (v.sources.length === topic.params.length) && v.sources.every(vv => typeof vv === 'string'));
+}
+
+function own_case_make(topic, sources)
+{
+    own_case_seq += 1;
+    const item = {id: own_case_seq, label: 'your own input', sources: [...sources], params: topic.params, is_own: true};
+    return {item, status: 'idle', expected: undefined, actual: undefined, args: null, reference_problem: null, message: null, logs: []};
+}
+
+/* a new one starts from the input of the test shown, to change or to paste over: its text comes selected */
+function own_case_add()
+{
+    const topic = topic_find_active();
+    const shown = state.cases[state.case_index];
+    const model = ((shown.item.kind || 'plain') === 'plain') ? shown : state.cases.find(v => (v.item.kind || 'plain') === 'plain');
+    const sources = model.item.is_own ? model.item.sources : model.item.args.map(source_from_arg);
+    state.cases.push(own_case_make(topic, sources));
+    state.case_index = state.cases.length - 1;
+    own_cases_keep(topic);
+    refresh_cases();
+    own_expected_fill();
+    const field = document.querySelector('[data-own-arg]');
+    if (field) {
+        field.focus();
+        field.select();
+    }
+}
+
+/* gone at once; Undo puts it back where it stood */
+function own_case_remove(index)
+{
+    const topic = topic_find_active();
+    const removed = state.cases.splice(index, 1)[0];
+    state.case_index = index - 1;
+    own_cases_keep(topic);
+    refresh_cases();
+    own_expected_fill();
+    toast_show('Your test removed.', function () {
+        own_case_restore(topic, index, removed.item.sources);
+    });
+}
+
+function own_case_restore(topic, index, sources)
+{
+    if (state.topic_uid !== topic.uid) {
+        state.own_cases_by_topic_uid[topic.uid] = [...own_cases_of(topic), {sources}];
+        storage_write_soon();
+        return;
+    }
+    const at = Math.min(index, state.cases.length);
+    state.cases.splice(at, 0, own_case_make(topic, sources));
+    state.case_index = at;
+    own_cases_keep(topic);
+    refresh_cases();
+    own_expected_fill();
+}
+
+/* kept with the drafts: they outlive a reload and go into Save all */
+function own_cases_keep(topic)
+{
+    const owns = state.cases.filter(v => v.item.is_own).map(v => ({sources: [...v.item.sources]}));
+    if (owns.length) {
+        state.own_cases_by_topic_uid[topic.uid] = owns;
+    }
+    else {
+        delete state.own_cases_by_topic_uid[topic.uid];
+    }
+    storage_write_soon();
+}
+
+/* worked out in a Worker of their own, so typing never stops the topic's expected values */
+function own_expected_fill()
+{
+    const topic = topic_find_active();
+    const indexes = [...state.cases.keys()].filter(v => state.cases[v].item.is_own);
+    const run_id = ++own_run_seq;
+    if (!indexes.length) {
+        return;
+    }
+    worker_run({run_id, slot: 'own', source: '', reference: topic.solution, fn: topic.fn, observe: topic.observe, check: topic.check, is_pure: topic.is_pure, cases: indexes.map(v => state.cases[v].item), time_limit_ms: time_limit_of(topic), is_reference_only: true}, function (message) {
+        if ((run_id !== own_run_seq) || (state.topic_uid !== topic.uid)) {
+            return;
+        }
+        const index = indexes[message.index];
+        const item = state.cases[index];
+        item.expected = message.expected;
+        item.args = message.args || null;
+        item.reference_problem = (message.status === 'error') ? message.message : null;
+        if (index === state.case_index) {
+            refresh_case_detail();
+        }
+    });
+}
+
+function click_case_detail(event)
+{
+    if (event.target.closest('[data-own-remove]')) {
+        own_case_remove(state.case_index);
+    }
+}
+
+/* kept as it is typed; what is expected is worked out again once the typing pauses */
+function input_case_detail(event)
+{
+    const field = event.target.closest('[data-own-arg]');
+    if (!field) {
+        return;
+    }
+    const item = state.cases[state.case_index];
+    item.item.sources[Number(field.dataset.ownArg)] = field.value;
+    field.rows = rows_from_source(field.value);
+    item.status = 'idle';
+    item.expected = undefined;
+    item.actual = undefined;
+    item.args = null;
+    item.reference_problem = null;
+    item.message = null;
+    item.logs = [];
+    own_run_seq += 1;
+    own_cases_keep(topic_find_active());
+    refresh_case_chip(state.case_index);
+    refresh_case_detail();
+    clearTimeout(own_timer);
+    own_timer = setTimeout(own_expected_fill, OWN_INPUT_PAUSE_MS);
+}
+
+/* the inputs are drawn once and left alone, so typing goes on in them; the rest is drawn again around them */
+function refresh_own_case_detail(box, item)
+{
+    if (box.dataset.ownCase !== String(item.item.id)) {
+        box.dataset.ownCase = String(item.item.id);
+        box.innerHTML = `<div id="own-case-head"></div>${render_own_case_inputs(item)}<div id="own-case-result"></div>`;
+    }
+    document.getElementById('own-case-head').innerHTML = render_own_case_head(item);
+    document.getElementById('own-case-result').innerHTML = render_own_case_result(item);
+}
+
+/* removing one while a run goes on would move the others under its results */
+function render_own_case_head(item)
+{
+    const remove = (state.run_status === 'running') ? '<button class="link-btn" disabled>Remove once the run ends</button>' : '<button class="link-btn" data-own-remove="1">Remove</button>';
+    return `<div class="own-head"><p class="detail-title">${esc(format_case_name(state.case_index))} · ${esc(item.item.label)}</p>${remove}</div><p class="detail-note">Paste or type a value for each argument, as JavaScript: the reference solution works out what is expected for it, and Run checks your code on it too.</p>`;
+}
+
+function render_own_case_inputs(item)
+{
+    const html = [];
+    for (const [i, param] of item.item.params.entries()) {
+        const source = item.item.sources[i];
+        html.push(`<label class="own-arg"><span class="pair-label">${esc(param)} =</span><textarea class="mono own-input" data-own-arg="${i}" rows="${rows_from_source(source)}" spellcheck="false" autocomplete="off">${esc(source)}</textarea></label>`);
+    }
+    return html.join('');
+}
+
+function render_own_case_result(item)
+{
+    const tree = (item.args || []).find(is_tree_value);
+    const drawn = (tree === undefined) ? '' : `<div class="detail-input"><span class="pair-label">Your input, drawn</span>${render_diagram(tree, null)}</div>`;
+    return `${render_case_outcome(item)}${drawn}`;
+}
+
+/* an arg as JavaScript to change: a function by its source, anything else as a literal */
+function source_from_arg(arg)
+{
+    if (is_object(arg) && (typeof arg.$fn === 'string')) {
+        return arg.$fn;
+    }
+    return format_value_lines(arg, 0);
+}
+
+function rows_from_source(source)
+{
+    return Math.min(OWN_INPUT_ROWS_MAX, source.split('\n').length);
 }
 
 /* ---------- the tree diagram: leaves take x 0, 1, 2…; a parent sits halfway between its first and last child ---------- */

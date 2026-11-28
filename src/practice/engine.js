@@ -9,7 +9,9 @@
    status is "pass", "fail" or "error", or "expected" when only the reference runs. Then {run_id, done: true}.
    Between the reference and the attempt of a case, {run_id, is_reference_done: true}: the page's time limit
    starts again there, so it is the attempt's alone.
-   The values going out are plain copies, bounded in size; the comparison is made here, on the whole values. */
+   The values going out are plain copies, bounded in size; the comparison is made here, on the whole values.
+   A case of the author's own holds {sources, params} in place of args: each arg as the JavaScript typed for
+   it, read here on every run, so the reference and the attempt each get fresh values. */
 function practice_worker_main()
 {
     const NUMBER_TOLERANCE = 1e-9;
@@ -68,11 +70,18 @@ function practice_worker_main()
     /* the reference runs first, on args of its own; then the attempt, on fresh args */
     function case_run(job, item, fn_attempt, fn_reference) {
         logs = [];
+        const sources_problem = item.sources ? problem_from_sources(item.sources, item.params) : null;
+        if (sources_problem) {
+            return {status: 'error', message: sources_problem, logs: []};
+        }
         let expected = null;
         try {
             expected = case_observe(job, item, fn_reference).observed;
         }
         catch (error) {
+            if (item.sources) {
+                return {status: 'error', message: `The reference solution fails on your input: ${text_from_error(error)}. Is it in the shape the task describes?`, logs: []};
+            }
             return {status: 'error', message: `The reference solution fails on this case: ${text_from_error(error)}`, logs: []};
         }
         if (job.is_reference_only) {
@@ -112,7 +121,7 @@ function practice_worker_main()
     }
 
     function plain_case_observe(job, item, fn) {
-        const args = args_make(item.args);
+        const args = args_of_item(item);
         const result = fn(...args);
         return {args, result, observed: result_observe(job.observe, result, args)};
     }
@@ -150,7 +159,7 @@ function practice_worker_main()
         if ((job.check === 'one_call') && (mongodb_round_trips_of(attempt.args) > 1)) {
             return `Done in ${mongodb_round_trips_of(attempt.args)} calls to the database, where one does it: each call is a round trip to the server, and another client can write between two of them.`;
         }
-        if (job.is_pure && !is_deep_equal(attempt.args, args_make(item.args))) {
+        if (job.is_pure && !is_deep_equal(attempt.args, args_of_item(item))) {
             return 'The arguments were changed. This function must leave its input untouched.';
         }
         return null;
@@ -164,6 +173,67 @@ function practice_worker_main()
             }
         }
         return false;
+    }
+
+    function args_of_item(item) {
+        if (item.sources) {
+            return item.sources.map(v => arg_make(value_from_source(v)));
+        }
+        return args_make(item.args);
+    }
+
+    /* each arg of an own case must read as one value of JavaScript; the first that does not is named */
+    function problem_from_sources(sources, params) {
+        for (const [i, source] of sources.entries()) {
+            const name = params[i] || `argument ${i + 1}`;
+            if (!source.trim()) {
+                return `${name} is empty: write a value, or null for none.`;
+            }
+            try {
+                value_from_source(source);
+            }
+            catch (error) {
+                const depth = (error instanceof SyntaxError) ? bracket_depth_of(source) : 0;
+                if (depth > 0) {
+                    return `${name} is cut short: a {, [ or ( in it is never closed.`;
+                }
+                if (depth < 0) {
+                    return `${name} has a }, ] or ) too many.`;
+                }
+                return `${name} is not a value: ${text_from_error(error)}`;
+            }
+        }
+        return null;
+    }
+
+    /* the syntax error of a value cut short names the ")" this engine closes it with, never typed by the author;
+       the brackets left open say it in his words; those inside quotes do not count */
+    function bracket_depth_of(source) {
+        let depth = 0;
+        let quote = null;
+        for (let i = 0, end = source.length; i < end; ++i) {
+            const char = source[i];
+            if (quote && (char === '\\')) {
+                i += 1;
+            }
+            else if (quote) {
+                quote = (char === quote) ? null : quote;
+            }
+            else if ('\'"`'.includes(char)) {
+                quote = char;
+            }
+            else if ('([{'.includes(char)) {
+                depth += 1;
+            }
+            else if (')]}'.includes(char)) {
+                depth -= 1;
+            }
+        }
+        return depth;
+    }
+
+    function value_from_source(source) {
+        return new Function(`"use strict";\nreturn (${source}\n);`)();
     }
 
     /* the args of a case are data; five markers stand for what data cannot hold:
@@ -219,7 +289,16 @@ function practice_worker_main()
         if ((item.kind || 'plain') !== 'plain') {
             return [];
         }
+        if (item.sources) {
+            return item.sources.map(shown_arg_from_source);
+        }
         return item.args;
+    }
+
+    /* an own arg as the page draws it and PHP takes it: a function by its source, anything else as a plain copy */
+    function shown_arg_from_source(source) {
+        const value = value_from_source(source);
+        return (typeof value === 'function') ? {$fn: source} : plain_from_value(value);
     }
 
     function tree_make_deep_chain(count) {

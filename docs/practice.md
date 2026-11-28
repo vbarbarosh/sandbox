@@ -38,9 +38,19 @@ has them, and holds an example implementation in JavaScript, and in PHP
 where the input is plain data. A new topic opens on Task, one with a draft
 on Tests, and a Run turns to Tests.
 
-**Run** (Ctrl Enter) tries the code on the examples and on the test shown,
-and keeps nothing. **Submit** (Ctrl Shift Enter) runs every test: it goes
-into the History, and a topic is solved once a Submit passes them all.
+**Run** (Ctrl Enter) tries the code on the examples, on the test shown and
+on the tests of your own, and keeps nothing. **Submit** (Ctrl Shift Enter)
+runs every test of the topic: it goes into the History, and a topic is
+solved once a Submit passes them all.
+
+**+ Your input**, after the chips, adds a test of your own, under Yours: its
+input is JavaScript in a field for each argument, at first the input of the
+test shown, selected, so a value pasted takes its place. The reference
+solution works out what is expected for it as you type, and its tree is
+drawn. A value cut short or of the wrong shape says so in place of the
+expected one. Your tests are kept for each topic with the drafts, and
+Remove takes one away, with an Undo. A topic whose tests start from a node
+of a tree, not from args, has none.
 
 The tree topics came from two earlier pages, Tree Gym and Tree Lab: 91 of
 them, in 13 groups, the tasks both pages had merged into one. The group
@@ -92,8 +102,8 @@ args, so a new case needs no expected value. The comment at the top of
 
 ## Where the work is kept
 
-In the browser's localStorage, on this device only: every draft, the
-solved marks and every Submit, with its time, result and code (the History
+In the browser's localStorage, on this device only: every draft, your own
+tests, the solved marks and every Submit, with its time, result and code (the History
 tab). **Save all** writes all of it into one JSON file; **Load** brings
 such a file back, in place of what is there, with an Undo.
 
