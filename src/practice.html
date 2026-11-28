@@ -2178,8 +2178,8 @@ function php_harness_render(topic)
         edit: '[\'returned\' => $result, \'tree\' => $args[0]]',
     };
     const flaw_by_check = {
-        same_node: 'if (is_object($result) && !in_array($result, practice_nodes($args[0]), true)) { $out[\'flaw\'] = \'Return the node object from the tree itself, not a copy of it.\'; }',
-        fresh_nodes: 'if (array_intersect(array_map(\'spl_object_id\', practice_nodes($result)), array_map(\'spl_object_id\', practice_nodes($args[0])))) { $out[\'flaw\'] = \'The result shares node objects with the input. Build new nodes for it.\'; }',
+        same_node: 'if (is_object($result) && !in_array($result, practice_nodes($args[0]), true)) { $report[\'flaw\'] = \'Return the node object from the tree itself, not a copy of it.\'; }',
+        fresh_nodes: 'if (array_intersect(array_map(\'spl_object_id\', practice_nodes($result)), array_map(\'spl_object_id\', practice_nodes($args[0])))) { $report[\'flaw\'] = \'The result shares node objects with the input. Build new nodes for it.\'; }',
     };
     const lines = [
         '<?php',
@@ -2219,20 +2219,20 @@ function php_harness_render(topic)
         'foreach ($cases as $index => $args) {',
         `    $args = array_pad($args, ${topic.params.length}, null);`,
         '    $before = json_encode($args);',
-        '    $out = [\'index\' => $index];',
+        '    $report = [\'index\' => $index];',
         '    ob_start();',
         '    try {',
         `        $result = ${topic.fn}(...$args);`,
-        `        $out['observed'] = ${observe_by_name[topic.observe]};`,
+        `        $report['observed'] = ${observe_by_name[topic.observe]};`,
         `        ${flaw_by_check[topic.check] || ''}`,
         '    }',
         '    catch (Throwable $error) {',
-        '        $out[\'error\'] = get_class($error) . \': \' . $error->getMessage();',
-        '        $out[\'line\'] = practice_line_of($error);',
+        '        $report[\'error\'] = get_class($error) . \': \' . $error->getMessage();',
+        '        $report[\'line\'] = practice_line_of($error);',
         '    }',
-        '    $out[\'output\'] = ob_get_clean();',
-        '    $out[\'is_changed\'] = (json_encode($args) !== $before);',
-        `    echo "\\n${PHP_CASE_MARK}" . json_encode($out, JSON_PARTIAL_OUTPUT_ON_ERROR) . "\\n";`,
+        '    $report[\'output\'] = ob_get_clean();',
+        '    $report[\'is_changed\'] = (json_encode($args) !== $before);',
+        `    echo "\\n${PHP_CASE_MARK}" . json_encode($report, JSON_PARTIAL_OUTPUT_ON_ERROR) . "\\n";`,
         '}',
     ];
     return lines.join('\n');
@@ -2354,17 +2354,17 @@ function php_worker_main(php_wasm_url, shared_libs) {
     self.document = {};
     /* php-wasm waits on navigator.locks, which an opaque origin refuses; without it, it locks in memory */
     Object.defineProperty(WorkerNavigator.prototype, 'locks', {get: () => undefined, configurable: true});
-    const out = [];
-    const err = [];
+    const stdout_parts = [];
+    const stderr_parts = [];
     let php = null;
     let used = false;
     let chain = import(php_wasm_url).then(function (module) {
         php = new module.PhpWeb({version: '8.4', sharedLibs: shared_libs});
         php.addEventListener('output', function (event) {
-            out.push(event.detail.join(''));
+            stdout_parts.push(event.detail.join(''));
         });
         php.addEventListener('error', function (event) {
-            err.push(event.detail.join(''));
+            stderr_parts.push(event.detail.join(''));
         });
         return php.binary;
     });
@@ -2376,8 +2376,8 @@ function php_worker_main(php_wasm_url, shared_libs) {
             await php.refresh();
         }
         used = true;
-        out.length = 0;
-        err.length = 0;
+        stdout_parts.length = 0;
+        stderr_parts.length = 0;
         for (const file of job.files) {
             let dir = '';
             for (const part of file.path.split('/').slice(0, -1)) {
@@ -2391,14 +2391,14 @@ function php_worker_main(php_wasm_url, shared_libs) {
         }
         self.postMessage({id: job.id, started: true});
         const ret = await php.run(job.code);
-        return {id: job.id, ret, stdout: out.join(''), stderr: err.join('')};
+        return {id: job.id, ret, stdout: stdout_parts.join(''), stderr: stderr_parts.join('')};
     }
     self.onmessage = function (event) {
         const job = event.data;
         chain = chain.then(() => job_run(job)).then(function (result) {
             self.postMessage(result);
         }).catch(function (error) {
-            self.postMessage({id: job.id, ret: -1, stdout: out.join(''), stderr: String((error && error.message) || error)});
+            self.postMessage({id: job.id, ret: -1, stdout: stdout_parts.join(''), stderr: String((error && error.message) || error)});
         });
     };
 }
@@ -2484,9 +2484,9 @@ function sandbox_practice_write(topic, lang, code)
 function sandbox_workspaces_read()
 {
     try {
-        const out = JSON.parse(localStorage.getItem(SANDBOX_WORKSPACES_KEY));
-        if (out && Array.isArray(out.list) && out.list.length) {
-            return out;
+        const workspaces = JSON.parse(localStorage.getItem(SANDBOX_WORKSPACES_KEY));
+        if (workspaces && Array.isArray(workspaces.list) && workspaces.list.length) {
+            return workspaces;
         }
     }
     catch {

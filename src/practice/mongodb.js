@@ -210,24 +210,24 @@ function practice_mongodb_main()
             }
             return out;
         }
-        bulk_operation_run(operation, index, out) {
+        bulk_operation_run(operation, index, result) {
             const kind = Object.keys(operation)[0];
             const spec = operation[kind];
             if (kind === 'insertOne') {
-                out.insertedIds[index] = this.doc_insert(spec.document)._id;
-                out.insertedCount += 1;
+                result.insertedIds[index] = this.doc_insert(spec.document)._id;
+                result.insertedCount += 1;
                 return;
             }
             if ((kind === 'deleteOne') || (kind === 'deleteMany')) {
-                out.deletedCount += this.docs_delete(spec.filter, kind === 'deleteMany');
+                result.deletedCount += this.docs_delete(spec.filter, kind === 'deleteMany');
                 return;
             }
             const outcome = (kind === 'replaceOne') ? this.doc_replace(spec.filter, spec.replacement, spec) : this.docs_update(spec.filter, spec.update, spec, kind === 'updateMany');
-            out.matchedCount += outcome.matched;
-            out.modifiedCount += outcome.modified;
+            result.matchedCount += outcome.matched;
+            result.modifiedCount += outcome.modified;
             if (outcome.upserted_id !== null) {
-                out.upsertedIds[index] = outcome.upserted_id;
-                out.upsertedCount += 1;
+                result.upsertedIds[index] = outcome.upserted_id;
+                result.upsertedCount += 1;
             }
         }
         round_trip_count() {
@@ -387,11 +387,11 @@ function practice_mongodb_main()
             if (this.limit_count > 0) {
                 cursor = cursor.limit(this.limit_count);
             }
-            let out = cursor.all().map(v => value_clone(v));
+            let docs = cursor.all().map(v => value_clone(v));
             for (const mapper of this.mappers) {
-                out = out.map(v => mapper(v));
+                docs = docs.map(v => mapper(v));
             }
-            return out;
+            return docs;
         }
         forEach(fn) {
             for (const doc of this.toArray()) {
@@ -563,12 +563,12 @@ function practice_mongodb_main()
         return doc_with_id_first(fields);
     }
 
-    function filter_equalities_collect(filter, out) {
+    function filter_equalities_collect(filter, fields) {
         for (const key of Object.keys(filter)) {
             const value = filter[key];
             if ((key === '$and') && Array.isArray(value)) {
                 for (const item of value) {
-                    filter_equalities_collect(item, out);
+                    filter_equalities_collect(item, fields);
                 }
             }
             else if (key.startsWith('$') || (value instanceof RegExp)) {
@@ -576,11 +576,11 @@ function practice_mongodb_main()
             }
             else if (is_operator_record(value)) {
                 if (Object.hasOwn(value, '$eq')) {
-                    path_set(out, key, value_clone(value.$eq));
+                    path_set(fields, key, value_clone(value.$eq));
                 }
             }
             else {
-                path_set(out, key, value_clone(value));
+                path_set(fields, key, value_clone(value));
             }
         }
     }

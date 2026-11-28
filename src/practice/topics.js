@@ -493,11 +493,11 @@ function tree_list_level_widths($root)
     return $out;
 }
 
-function tree_list_level_widths_visit($current, $depth, &$out)
+function tree_list_level_widths_visit($current, $depth, &$widths)
 {
-    $out[$depth] = ($out[$depth] ?? 0) + 1;
+    $widths[$depth] = ($widths[$depth] ?? 0) + 1;
     foreach ($current->children as $child) {
-        tree_list_level_widths_visit($child, $depth + 1, $out);
+        tree_list_level_widths_visit($child, $depth + 1, $widths);
     }
 }`,
         cases: [
@@ -566,11 +566,11 @@ function preorder($root)
     return $out;
 }
 
-function preorder_visit($current, &$out)
+function preorder_visit($current, &$values)
 {
-    $out[] = $current->value;
+    $values[] = $current->value;
     foreach ($current->children as $child) {
-        preorder_visit($child, $out);
+        preorder_visit($child, $values);
     }
 }`,
         cases: [
@@ -646,12 +646,12 @@ function tree_traverse_postorder($root)
     return $out;
 }
 
-function tree_traverse_postorder_visit($current, &$out)
+function tree_traverse_postorder_visit($current, &$values)
 {
     foreach ($current->children as $child) {
-        tree_traverse_postorder_visit($child, $out);
+        tree_traverse_postorder_visit($child, $values);
     }
-    $out[] = $current->value;
+    $values[] = $current->value;
 }`,
         cases: [
             {label: 'Mixed branch depths', args: [{value: 8, children: [{value: 9, children: []}, {value: 1, children: [{value: 2, children: [{value: 3, children: []}]}]}, {value: 4, children: [{value: 5, children: []}]}]}]},
@@ -725,11 +725,11 @@ function tree_traverse_reverse_preorder($root)
     return $out;
 }
 
-function tree_traverse_reverse_preorder_visit($current, &$out)
+function tree_traverse_reverse_preorder_visit($current, &$values)
 {
-    $out[] = $current->value;
+    $values[] = $current->value;
     for ($i = count($current->children) - 1; $i >= 0; --$i) {
-        tree_traverse_reverse_preorder_visit($current->children[$i], $out);
+        tree_traverse_reverse_preorder_visit($current->children[$i], $values);
     }
 }`,
         cases: [
@@ -866,13 +866,13 @@ function tree_collect_leaves($root)
     return $out;
 }
 
-function tree_collect_leaves_walk($node, &$out)
+function tree_collect_leaves_walk($node, &$leaf_uids)
 {
     if (count($node->children) === 0) {
-        $out[] = $node->uid;
+        $leaf_uids[] = $node->uid;
     }
     foreach ($node->children as $child) {
-        tree_collect_leaves_walk($child, $out);
+        tree_collect_leaves_walk($child, $leaf_uids);
     }
 }`,
         cases: [
@@ -1113,13 +1113,13 @@ function tree_traverse_euler($root)
     return $out;
 }
 
-function tree_traverse_euler_visit($current, &$out)
+function tree_traverse_euler_visit($current, &$events)
 {
-    $out[] = ['enter', $current->value];
+    $events[] = ['enter', $current->value];
     foreach ($current->children as $child) {
-        tree_traverse_euler_visit($child, $out);
+        tree_traverse_euler_visit($child, $events);
     }
-    $out[] = ['exit', $current->value];
+    $events[] = ['exit', $current->value];
 }`,
         cases: [
             {label: 'Both sibling events stay nested', args: [{value: 5, children: [{value: 2, children: []}, {value: 8, children: []}]}]},
@@ -1182,11 +1182,11 @@ function uids_by_depth_from_tree($root)
     return $out;
 }
 
-function uids_by_depth_from_tree_walk($node, $depth, &$out)
+function uids_by_depth_from_tree_walk($node, $depth, &$uids_by_depth)
 {
-    $out[$depth][] = $node->uid;
+    $uids_by_depth[$depth][] = $node->uid;
     foreach ($node->children as $child) {
-        uids_by_depth_from_tree_walk($child, $depth + 1, $out);
+        uids_by_depth_from_tree_walk($child, $depth + 1, $uids_by_depth);
     }
 }`,
         cases: [
@@ -1515,15 +1515,15 @@ function tree_list_leaf_paths($root)
     return $out;
 }
 
-function tree_list_leaf_paths_visit($current, &$path, &$out)
+function tree_list_leaf_paths_visit($current, &$path, &$leaf_paths)
 {
     $path[] = $current->value;
     if (count($current->children) === 0) {
         // a copy: PHP arrays are values
-        $out[] = $path;
+        $leaf_paths[] = $path;
     }
     foreach ($current->children as $child) {
-        tree_list_leaf_paths_visit($child, $path, $out);
+        tree_list_leaf_paths_visit($child, $path, $leaf_paths);
     }
     array_pop($path);
 }`,
@@ -2342,13 +2342,13 @@ function size_by_uid_from_tree($root)
     return $out;
 }
 
-function size_by_uid_from_tree_measure($node, &$out)
+function size_by_uid_from_tree_measure($node, &$size_by_uid)
 {
     $total = $node->size ?? 0;
     foreach ($node->children as $child) {
-        $total += size_by_uid_from_tree_measure($child, $out);
+        $total += size_by_uid_from_tree_measure($child, $size_by_uid);
     }
-    $out[$node->uid] = $total;
+    $size_by_uid[$node->uid] = $total;
     return $total;
 }`,
         cases: [
@@ -3062,11 +3062,11 @@ function flatten_forest($roots)
     return $out;
 }
 
-function flatten_forest_visit($current, $parent_id, &$out)
+function flatten_forest_visit($current, $parent_id, &$rows)
 {
-    $out[] = ['id' => $current->id, 'parent_id' => $parent_id];
+    $rows[] = ['id' => $current->id, 'parent_id' => $parent_id];
     foreach ($current->children as $child) {
-        flatten_forest_visit($child, $current->id, $out);
+        flatten_forest_visit($child, $current->id, $rows);
     }
 }`,
         cases: [
@@ -3218,11 +3218,11 @@ function rows_from_tree($root)
     return $out;
 }
 
-function rows_from_tree_walk($node, $parent_uid, $depth, &$out)
+function rows_from_tree_walk($node, $parent_uid, $depth, &$rows)
 {
-    $out[] = ['uid' => $node->uid, 'parent_uid' => $parent_uid, 'depth' => $depth];
+    $rows[] = ['uid' => $node->uid, 'parent_uid' => $parent_uid, 'depth' => $depth];
     foreach ($node->children as $child) {
-        rows_from_tree_walk($child, $node->uid, $depth + 1, $out);
+        rows_from_tree_walk($child, $node->uid, $depth + 1, $rows);
     }
 }`,
         cases: [
@@ -3366,12 +3366,12 @@ function forest_list_subtree_sizes($roots)
     return $out;
 }
 
-function forest_list_subtree_sizes_visit($current, &$out)
+function forest_list_subtree_sizes_visit($current, &$rows)
 {
     $row = (object) ['id' => $current->id, 'size' => 1];
-    $out[] = $row;
+    $rows[] = $row;
     foreach ($current->children as $child) {
-        $row->size += forest_list_subtree_sizes_visit($child, $out);
+        $row->size += forest_list_subtree_sizes_visit($child, $rows);
     }
     return $row->size;
 }`,
@@ -4157,14 +4157,14 @@ function tree_diameter($root)
     return $out;
 }
 
-function tree_diameter_height($current, &$out)
+function tree_diameter_height($current, &$diameter)
 {
     if ($current === null) {
         return 0;
     }
-    $left = tree_diameter_height($current->left, $out);
-    $right = tree_diameter_height($current->right, $out);
-    $out = max($out, $left + $right);
+    $left = tree_diameter_height($current->left, $diameter);
+    $right = tree_diameter_height($current->right, $diameter);
+    $diameter = max($diameter, $left + $right);
     return 1 + max($left, $right);
 }`,
         cases: [
@@ -4233,14 +4233,14 @@ function binary_tree_traverse_inorder($root)
     return $out;
 }
 
-function binary_tree_traverse_inorder_visit($current, &$out)
+function binary_tree_traverse_inorder_visit($current, &$values)
 {
     if ($current === null) {
         return;
     }
-    binary_tree_traverse_inorder_visit($current->left, $out);
-    $out[] = $current->value;
-    binary_tree_traverse_inorder_visit($current->right, $out);
+    binary_tree_traverse_inorder_visit($current->left, $values);
+    $values[] = $current->value;
+    binary_tree_traverse_inorder_visit($current->right, $values);
 }`,
         cases: [
             {label: 'Inorder of a search tree', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
@@ -4306,14 +4306,14 @@ function binary_tree_traverse_preorder($root)
     return $out;
 }
 
-function binary_tree_traverse_preorder_visit($current, &$out)
+function binary_tree_traverse_preorder_visit($current, &$values)
 {
     if ($current === null) {
         return;
     }
-    $out[] = $current->value;
-    binary_tree_traverse_preorder_visit($current->left, $out);
-    binary_tree_traverse_preorder_visit($current->right, $out);
+    $values[] = $current->value;
+    binary_tree_traverse_preorder_visit($current->left, $values);
+    binary_tree_traverse_preorder_visit($current->right, $values);
 }`,
         cases: [
             {label: 'Uneven search tree', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
@@ -4376,14 +4376,14 @@ function binary_tree_traverse_postorder($root)
     return $out;
 }
 
-function binary_tree_traverse_postorder_visit($current, &$out)
+function binary_tree_traverse_postorder_visit($current, &$values)
 {
     if ($current === null) {
         return;
     }
-    binary_tree_traverse_postorder_visit($current->left, $out);
-    binary_tree_traverse_postorder_visit($current->right, $out);
-    $out[] = $current->value;
+    binary_tree_traverse_postorder_visit($current->left, $values);
+    binary_tree_traverse_postorder_visit($current->right, $values);
+    $values[] = $current->value;
 }`,
         cases: [
             {label: 'Uneven search tree', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
@@ -4529,14 +4529,14 @@ function binary_tree_traverse_reverse_inorder($root)
     return $out;
 }
 
-function binary_tree_traverse_reverse_inorder_visit($current, &$out)
+function binary_tree_traverse_reverse_inorder_visit($current, &$values)
 {
     if ($current === null) {
         return;
     }
-    binary_tree_traverse_reverse_inorder_visit($current->right, $out);
-    $out[] = $current->value;
-    binary_tree_traverse_reverse_inorder_visit($current->left, $out);
+    binary_tree_traverse_reverse_inorder_visit($current->right, $values);
+    $values[] = $current->value;
+    binary_tree_traverse_reverse_inorder_visit($current->left, $values);
 }`,
         cases: [
             {label: 'Search tree gives descending keys', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
@@ -4771,16 +4771,16 @@ function binary_tree_list_left_view($root)
     return $out;
 }
 
-function binary_tree_list_left_view_visit($current, $depth, &$out)
+function binary_tree_list_left_view_visit($current, $depth, &$values)
 {
     if ($current === null) {
         return;
     }
-    if ($depth === count($out)) {
-        $out[] = $current->value;
+    if ($depth === count($values)) {
+        $values[] = $current->value;
     }
-    binary_tree_list_left_view_visit($current->left, $depth + 1, $out);
-    binary_tree_list_left_view_visit($current->right, $depth + 1, $out);
+    binary_tree_list_left_view_visit($current->left, $depth + 1, $values);
+    binary_tree_list_left_view_visit($current->right, $depth + 1, $values);
 }`,
         cases: [
             {label: 'Search tree with gaps', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
@@ -4845,16 +4845,16 @@ function binary_tree_list_right_view($root)
     return $out;
 }
 
-function binary_tree_list_right_view_visit($current, $depth, &$out)
+function binary_tree_list_right_view_visit($current, $depth, &$values)
 {
     if ($current === null) {
         return;
     }
-    if ($depth === count($out)) {
-        $out[] = $current->value;
+    if ($depth === count($values)) {
+        $values[] = $current->value;
     }
-    binary_tree_list_right_view_visit($current->right, $depth + 1, $out);
-    binary_tree_list_right_view_visit($current->left, $depth + 1, $out);
+    binary_tree_list_right_view_visit($current->right, $depth + 1, $values);
+    binary_tree_list_right_view_visit($current->left, $depth + 1, $values);
 }`,
         cases: [
             {label: 'Search tree with gaps', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
@@ -5297,17 +5297,17 @@ function binary_tree_traverse_boundary_side($current, $first, $second)
     return $out;
 }
 
-function binary_tree_traverse_boundary_leaves($current, &$out)
+function binary_tree_traverse_boundary_leaves($current, &$values)
 {
     if ($current === null) {
         return;
     }
     if (binary_tree_traverse_boundary_is_leaf($current)) {
-        $out[] = $current->value;
+        $values[] = $current->value;
         return;
     }
-    binary_tree_traverse_boundary_leaves($current->left, $out);
-    binary_tree_traverse_boundary_leaves($current->right, $out);
+    binary_tree_traverse_boundary_leaves($current->left, $values);
+    binary_tree_traverse_boundary_leaves($current->right, $values);
 }
 
 function binary_tree_traverse_boundary_is_leaf($current)
@@ -5382,14 +5382,14 @@ function fs_list_file_paths($root)
     return $out;
 }
 
-function fs_list_file_paths_visit($entry, $path, &$out)
+function fs_list_file_paths_visit($entry, $path, &$file_paths)
 {
     if ($entry->type === 'file') {
-        $out[] = $path;
+        $file_paths[] = $path;
         return;
     }
     foreach ($entry->children as $child) {
-        fs_list_file_paths_visit($child, "{$path}/{$child->name}", $out);
+        fs_list_file_paths_visit($child, "{$path}/{$child->name}", $file_paths);
     }
 }`,
         cases: [
@@ -5526,16 +5526,16 @@ function fs_list_empty_directories($root)
     return $out;
 }
 
-function fs_list_empty_directories_visit($entry, $path, &$out)
+function fs_list_empty_directories_visit($entry, $path, &$empty_directories)
 {
     if ($entry->type !== 'directory') {
         return;
     }
     if (count($entry->children) === 0) {
-        $out[] = ($path === '') ? '/' : $path;
+        $empty_directories[] = ($path === '') ? '/' : $path;
     }
     foreach ($entry->children as $child) {
-        fs_list_empty_directories_visit($child, "{$path}/{$child->name}", $out);
+        fs_list_empty_directories_visit($child, "{$path}/{$child->name}", $empty_directories);
     }
 }`,
         cases: [
@@ -5699,16 +5699,16 @@ function fs_find_largest_file($root)
     return $out;
 }
 
-function fs_find_largest_file_visit($entry, $path, &$out)
+function fs_find_largest_file_visit($entry, $path, &$largest)
 {
     if ($entry->type === 'file') {
-        if (($out === null) || ($entry->size > $out['size'])) {
-            $out = ['path' => $path, 'size' => $entry->size];
+        if (($largest === null) || ($entry->size > $largest['size'])) {
+            $largest = ['path' => $path, 'size' => $entry->size];
         }
         return;
     }
     foreach ($entry->children as $child) {
-        fs_find_largest_file_visit($child, "{$path}/{$child->name}", $out);
+        fs_find_largest_file_visit($child, "{$path}/{$child->name}", $largest);
     }
 }`,
         cases: [
@@ -5781,18 +5781,18 @@ function fs_list_files_by_extension($root, $extension)
     return $out;
 }
 
-function fs_list_files_by_extension_visit($entry, $path, $extension, &$out)
+function fs_list_files_by_extension_visit($entry, $path, $extension, &$file_paths)
 {
     if ($entry->type === 'file') {
         $i = strrpos($entry->name, '.');
         $has_extension = ($i !== false) && ($i > 0) && ($i < strlen($entry->name) - 1);
         if ($has_extension && (substr($entry->name, $i + 1) === $extension)) {
-            $out[] = $path;
+            $file_paths[] = $path;
         }
         return;
     }
     foreach ($entry->children as $child) {
-        fs_list_files_by_extension_visit($child, "{$path}/{$child->name}", $extension, $out);
+        fs_list_files_by_extension_visit($child, "{$path}/{$child->name}", $extension, $file_paths);
     }
 }`,
         cases: [
@@ -5864,15 +5864,15 @@ function fs_list_directory_sizes($root)
     return $out;
 }
 
-function fs_list_directory_sizes_visit($entry, $path, &$out)
+function fs_list_directory_sizes_visit($entry, $path, &$rows)
 {
     if ($entry->type === 'file') {
         return $entry->size;
     }
     $row = (object) ['path' => ($path === '') ? '/' : $path, 'size' => 0];
-    $out[] = $row;
+    $rows[] = $row;
     foreach ($entry->children as $child) {
-        $row->size += fs_list_directory_sizes_visit($child, "{$path}/{$child->name}", $out);
+        $row->size += fs_list_directory_sizes_visit($child, "{$path}/{$child->name}", $rows);
     }
     return $row->size;
 }`,
@@ -6439,7 +6439,7 @@ function rb_list_red_edges($root)
     return $out;
 }
 
-function rb_list_red_edges_visit($current, &$out)
+function rb_list_red_edges_visit($current, &$edges)
 {
     if ($current === null) {
         return;
@@ -6447,12 +6447,12 @@ function rb_list_red_edges_visit($current, &$out)
     if ($current->color === 'red') {
         foreach ([$current->left, $current->right] as $child) {
             if ($child?->color === 'red') {
-                $out[] = [$current->value, $child->value];
+                $edges[] = [$current->value, $child->value];
             }
         }
     }
-    rb_list_red_edges_visit($current->left, $out);
-    rb_list_red_edges_visit($current->right, $out);
+    rb_list_red_edges_visit($current->left, $edges);
+    rb_list_red_edges_visit($current->right, $edges);
 }`,
         cases: [
             {label: 'Both child edges then the deeper edge', args: [{value: 10, color: 'red', left: {value: 5, color: 'red', left: {value: 2, color: 'red', left: null, right: null}, right: null}, right: {value: 15, color: 'red', left: null, right: null}}]},
@@ -6641,8 +6641,8 @@ function is_red_black_tree_height($current, $min, $max, $parent_red)
         from: ['Tree Lab'],
         solution: `function llrb_insert(root, value)
 {
-    const out = insert(root);
-    return {...out, color: 'black'};
+    const tree = insert(root);
+    return {...tree, color: 'black'};
     function insert(current) {
         if (current === null) {
             return {value, color: 'red', left: null, right: null};
@@ -6683,8 +6683,8 @@ function is_red_black_tree_height($current, $min, $max, $parent_red)
 
 function llrb_insert($root, $value)
 {
-    $out = llrb_insert_into($root, $value);
-    return (object) [...(array) $out, 'color' => 'black'];
+    $tree = llrb_insert_into($root, $value);
+    return (object) [...(array) $tree, 'color' => 'black'];
 }
 
 function llrb_insert_into($current, $value)
@@ -6868,16 +6868,16 @@ function btree_traverse_inorder($root)
     return $out;
 }
 
-function btree_traverse_inorder_visit($current, &$out)
+function btree_traverse_inorder_visit($current, &$keys)
 {
     if ($current === null) {
         return;
     }
     for ($i = 0, $end = count($current->keys); $i < $end; ++$i) {
-        btree_traverse_inorder_visit($current->children[$i] ?? null, $out);
-        $out[] = $current->keys[$i];
+        btree_traverse_inorder_visit($current->children[$i] ?? null, $keys);
+        $keys[] = $current->keys[$i];
     }
-    btree_traverse_inorder_visit($current->children[count($current->keys)] ?? null, $out);
+    btree_traverse_inorder_visit($current->children[count($current->keys)] ?? null, $keys);
 }`,
         cases: [
             {label: 'Interleave all child slots', args: [{keys: [20, 40], children: [{keys: [5, 10], children: []}, {keys: [24, 32], children: []}, {keys: [50], children: []}]}]},
