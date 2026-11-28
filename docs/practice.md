@@ -52,6 +52,17 @@ expected one. Your tests are kept for each topic with the drafts, and
 Remove takes one away, with an Undo. A topic whose tests start from a node
 of a tree, not from args, has none.
 
+After a Run in JavaScript, the tree a test starts from shows how the code
+walked it: each node it read numbered in the order it first read it, the
+node of the step shown lit. **Play** goes through the steps, ‹ and › take
+one, the bar any; under it, what that step read (`Step 3 of 19: reads value
+of node 2`), and at the last step of a run that threw, that it stopped
+there. The walk comes from a second run of the code, apart from the one the
+test judges, its tree's nodes behind Proxies that note each read; the first
+400 steps are kept. Code that copies the tree with structuredClone walks
+the copy, and the page says so. PHP runs, and topics whose tests start from
+a node, show no walk.
+
 The tree topics came from two earlier pages, Tree Gym and Tree Lab: 91 of
 them, in 13 groups, the tasks both pages had merged into one. The group
 Arrays holds two topics on big data. The items of one array missing from

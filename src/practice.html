@@ -1058,6 +1058,32 @@
         cursor: default;
     }
 
+    .walk-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: -2px 0 12px;
+    }
+
+    .walk-btn {
+        height: 28px;
+        padding: 0 10px;
+        color: var(--ink);
+    }
+
+    .walk-range {
+        flex: 1;
+        min-width: 120px;
+        accent-color: var(--accent);
+    }
+
+    .walk-caption {
+        flex-basis: 100%;
+        color: var(--muted);
+        font: 12.5px/1.4 var(--font-mono);
+    }
+
     .case-detail {
         flex: 1;
         min-width: 0;
@@ -1465,6 +1491,7 @@ const CASE_SILENCE_MS = 4000;
 const EXAMPLES_COUNT = 3;
 const OWN_INPUT_PAUSE_MS = 400;
 const OWN_INPUT_ROWS_MAX = 16;
+const WALK_STEP_MS = 600;
 const PHP_RUN_LIMIT_MS = 15000;
 const DIAGRAM_NODES_LIMIT = 160;
 const LEVEL_NAMES = ['', 'Easy', 'Medium', 'Hard'];
@@ -1501,6 +1528,7 @@ let php_job_seq = 0;
 let own_run_seq = 0;
 let own_case_seq = 0;
 let own_timer = 0;
+let walk_timer = 0;
 const worker_by_slot = {};
 let php_runner = null;
 let history_open_time = null;
@@ -1525,6 +1553,8 @@ const state = {
     run_status: 'idle',
     run_mode: 'run',
     run_indexes: [],
+    walk_shown: null,
+    walk_step: 0,
     is_storage_failing: false,
 };
 
@@ -1624,7 +1654,7 @@ function topic_open(uid)
     state.hints_shown = 0;
     state.is_solution_shown = false;
     state.lang = ((state.lang_wanted === 'php') && topic.solution_php) ? 'php' : 'js';
-    state.cases = topic.cases.map(v => ({item: v, status: 'idle', expected: undefined, actual: undefined, args: v.args, message: null, logs: []}));
+    state.cases = topic.cases.map(v => ({item: v, status: 'idle', expected: undefined, actual: undefined, args: v.args, message: null, logs: [], walk: null}));
     for (const own of own_cases_of(topic)) {
         state.cases.push(own_case_make(topic, own.sources));
     }
@@ -1835,6 +1865,7 @@ function lang_switch(lang)
         item.actual = undefined;
         item.message = null;
         item.logs = [];
+        item.walk = null;
     }
     state.run_status = 'idle';
     editor_load();
@@ -1893,6 +1924,7 @@ function tests_run(mode)
         item.actual = undefined;
         item.message = null;
         item.logs = [];
+        item.walk = null;
     }
     for (const index of indexes) {
         state.cases[index].status = 'running';
@@ -1947,6 +1979,7 @@ function case_result_set(index, result)
     item.actual = result.actual;
     item.message = result.message || null;
     item.logs = result.logs || [];
+    item.walk = result.walk || null;
     refresh_case_chip(index);
     if (index === state.case_index) {
         refresh_case_detail();
@@ -3201,6 +3234,7 @@ function refresh_case_detail()
     html.push(render_case_outcome(item));
     html.push(`<div class="detail-input">${render_case_diagram(item)}${render_case_args(item)}</div>`);
     box.innerHTML = html.join('');
+    refresh_case_walk();
 }
 
 /* what went wrong, the expected value beside the result, and what the code printed */
@@ -3283,7 +3317,7 @@ function render_case_diagram(item)
             return `<div class="diagram"><div class="diagram-note">A chain ${arg.size.toLocaleString('en-US')} nodes deep: n0 → n1 → … → n${(arg.size - 1).toLocaleString('en-US')}, too long to draw.</div></div>`;
         }
         if (is_tree_root(arg) || (Array.isArray(arg) && arg.length && arg.every(is_tree_root))) {
-            return render_diagram(arg, null);
+            return render_case_tree(item, arg);
         }
     }
     return '';
@@ -3311,7 +3345,7 @@ function own_case_make(topic, sources)
 {
     own_case_seq += 1;
     const item = {id: own_case_seq, label: 'your own input', sources: [...sources], params: topic.params, is_own: true};
-    return {item, status: 'idle', expected: undefined, actual: undefined, args: null, reference_problem: null, message: null, logs: []};
+    return {item, status: 'idle', expected: undefined, actual: undefined, args: null, reference_problem: null, message: null, logs: [], walk: null};
 }
 
 /* a new one starts from the input of the test shown, to change or to paste over: its text comes selected */
@@ -3401,14 +3435,25 @@ function own_expected_fill()
 
 function click_case_detail(event)
 {
+    const control = event.target.closest('[data-walk]');
+    if (control) {
+        walk_control(control.dataset.walk);
+        return;
+    }
     if (event.target.closest('[data-own-remove]')) {
         own_case_remove(state.case_index);
     }
 }
 
-/* kept as it is typed; what is expected is worked out again once the typing pauses */
+/* an own input is kept as it is typed, and what is expected worked out again once the typing pauses */
 function input_case_detail(event)
 {
+    if (event.target.closest('[data-walk="range"]')) {
+        const step = Number(event.target.value) - 1;
+        walk_pause();
+        walk_go(step);
+        return;
+    }
     const field = event.target.closest('[data-own-arg]');
     if (!field) {
         return;
@@ -3423,6 +3468,7 @@ function input_case_detail(event)
     item.reference_problem = null;
     item.message = null;
     item.logs = [];
+    item.walk = null;
     own_run_seq += 1;
     own_cases_keep(topic_find_active());
     refresh_case_chip(state.case_index);
@@ -3440,6 +3486,7 @@ function refresh_own_case_detail(box, item)
     }
     document.getElementById('own-case-head').innerHTML = render_own_case_head(item);
     document.getElementById('own-case-result').innerHTML = render_own_case_result(item);
+    refresh_case_walk();
 }
 
 /* removing one while a run goes on would move the others under its results */
@@ -3462,7 +3509,7 @@ function render_own_case_inputs(item)
 function render_own_case_result(item)
 {
     const tree = (item.args || []).find(is_tree_value);
-    const drawn = (tree === undefined) ? '' : `<div class="detail-input"><span class="pair-label">Your input, drawn</span>${render_diagram(tree, null)}</div>`;
+    const drawn = (tree === undefined) ? '' : `<div class="detail-input"><span class="pair-label">Your input, drawn</span>${render_case_tree(item, tree)}</div>`;
     return `${render_case_outcome(item)}${drawn}`;
 }
 
@@ -3480,9 +3527,179 @@ function rows_from_source(source)
     return Math.min(OWN_INPUT_ROWS_MAX, source.split('\n').length);
 }
 
+/* ---------- the walk: the nodes the code read, on the tree of the case, step by step ---------- */
+
+/* the tree a case starts from; after a run in JavaScript, the walk of the code on it */
+function render_case_tree(item, root)
+{
+    if (!item.walk) {
+        return render_diagram(root, null);
+    }
+    if (item.walk.is_copied) {
+        return `${render_diagram(root, null)}<p class="detail-note">Your code copies this tree with structuredClone and walks the copy, so its walk is not drawn here.</p>`;
+    }
+    if (!item.walk.steps.length) {
+        return `${render_diagram(root, null)}<p class="detail-note">Your code read no node of this tree.</p>`;
+    }
+    const count = item.walk.steps.length;
+    const cut = item.walk.is_cut ? `, its first ${count} reads` : '';
+    const head = `<span class="pair-label">How your code walked it${cut}: each node numbered when first read, the step shown lit</span>`;
+    const bar = `<div class="walk-bar"><button class="btn walk-btn" id="walk-play" data-walk="play"></button><button class="btn walk-btn" data-walk="previous" title="A step back">‹</button><input class="walk-range" id="walk-range" type="range" min="1" max="${count}" data-walk="range" aria-label="Step"><button class="btn walk-btn" data-walk="next" title="A step on">›</button><span class="walk-caption" id="walk-caption"></span></div>`;
+    return `${head}<div id="walk-view">${render_walk_diagram(item)}</div>${bar}`;
+}
+
+/* the walk drawn and its controls brought up to date; the controls stay, so a drag on the range goes on */
+function refresh_case_walk()
+{
+    const item = state.cases[state.case_index];
+    const view = document.getElementById('walk-view');
+    if (!view || !item || !item.walk || !item.walk.steps.length) {
+        return;
+    }
+    view.innerHTML = render_walk_diagram(item);
+    document.getElementById('walk-caption').textContent = format_walk_step(item);
+    document.getElementById('walk-range').value = String(walk_step_of(item) + 1);
+    document.getElementById('walk-play').textContent = is_walk_playing(item) ? 'Pause' : 'Play';
+}
+
+function render_walk_diagram(item)
+{
+    const steps = item.walk.steps;
+    const step = walk_step_of(item);
+    const order_by_node = {};
+    for (const one of steps.slice(0, step + 1)) {
+        if (order_by_node[one.node] === undefined) {
+            order_by_node[one.node] = Object.keys(order_by_node).length + 1;
+        }
+    }
+    return render_diagram(walk_root_of(item), null, {current: steps[step].node, order_by_node});
+}
+
+/* a node read at the step shown is lit; one read before it is outlined, its number above it */
+function render_walk_node(node, x, y, w, index, marks)
+{
+    const order = marks.order_by_node[index];
+    const is_current = (index === marks.current);
+    const fill = is_current ? 'var(--accent)' : ((order === undefined) ? 'var(--node)' : 'var(--accent-soft)');
+    const stroke = (order === undefined) ? 'var(--line-strong)' : 'var(--accent)';
+    const ink = is_current ? 'var(--accent-ink)' : 'var(--ink)';
+    const box = `<rect x="${x - w/2}" y="${y - 13}" width="${w}" height="26" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="${is_current ? 2.5 : 1.5}"/><text x="${x}" y="${y + 4.5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="12.5" fill="${ink}">${esc(node.label)}</text>`;
+    if (order === undefined) {
+        return box;
+    }
+    return `${box}<circle cx="${x + w/2}" cy="${y - 13}" r="8.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.2"/><text x="${x + w/2}" y="${y - 9.5}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10" font-weight="600" fill="var(--accent)">${order}</text>`;
+}
+
+function format_walk_step(item)
+{
+    const steps = item.walk.steps;
+    const step = walk_step_of(item);
+    const node = tree_nodes_in_order(walk_root_of(item))[steps[step].node];
+    const is_stop = (item.status === 'error') && (step === steps.length - 1);
+    return `Step ${step + 1} of ${steps.length}: reads ${steps[step].keys.join(', ')} of node ${label_of(node)}${is_stop ? ', and stops there with the error above' : ''}`;
+}
+
+/* the tree the walk is on: the first arg drawn as a tree, of the case or of the author's input */
+function walk_root_of(item)
+{
+    const args = item.item.is_own ? (item.args || []) : item.item.args;
+    return args.find(is_tree_value);
+}
+
+/* the nodes in the order the diagram draws them, each before its children; the dots of empty sides are no nodes */
+function tree_nodes_in_order(root)
+{
+    const out = [];
+    const stack = (Array.isArray(root) ? [...root] : [root]).reverse();
+    while ((stack.length > 0) && (out.length <= DIAGRAM_NODES_LIMIT)) {
+        const node = stack.pop();
+        out.push(node);
+        const children = children_of(node).filter(v => v !== null);
+        for (let i = children.length - 1; i >= 0; --i) {
+            stack.push(children[i]);
+        }
+    }
+    return out;
+}
+
+/* the step shown belongs to one walk: another case, or a new run, shows the last step of its own */
+function walk_step_of(item)
+{
+    if (state.walk_shown !== item.walk) {
+        return item.walk.steps.length - 1;
+    }
+    return state.walk_step;
+}
+
+function is_walk_playing(item)
+{
+    return (walk_timer !== 0) && (state.walk_shown === item.walk);
+}
+
+function walk_control(action)
+{
+    const item = state.cases[state.case_index];
+    if (!item || !item.walk) {
+        return;
+    }
+    switch (action) {
+    case 'play':
+        if (is_walk_playing(item)) {
+            walk_pause();
+        }
+        else {
+            walk_play(item);
+        }
+        break;
+    case 'previous':
+        walk_pause();
+        walk_go(walk_step_of(item) - 1);
+        break;
+    case 'next':
+        walk_pause();
+        walk_go(walk_step_of(item) + 1);
+        break;
+    }
+}
+
+function walk_go(step)
+{
+    const item = state.cases[state.case_index];
+    state.walk_shown = item.walk;
+    state.walk_step = Math.min(item.walk.steps.length - 1, Math.max(0, step));
+    refresh_case_walk();
+}
+
+/* from the step shown, or from the first once the last is reached */
+function walk_play(item)
+{
+    const step = walk_step_of(item);
+    walk_go((step >= item.walk.steps.length - 1) ? 0 : step);
+    walk_timer = setInterval(walk_tick, WALK_STEP_MS);
+    refresh_case_walk();
+}
+
+function walk_tick()
+{
+    const item = state.cases[state.case_index];
+    if (!item || !item.walk || (state.walk_shown !== item.walk) || (state.walk_step >= item.walk.steps.length - 1)) {
+        walk_pause();
+        return;
+    }
+    walk_go(state.walk_step + 1);
+}
+
+function walk_pause()
+{
+    clearInterval(walk_timer);
+    walk_timer = 0;
+    refresh_case_walk();
+}
+
 /* ---------- the tree diagram: leaves take x 0, 1, 2…; a parent sits halfway between its first and last child ---------- */
 
-function render_diagram(root, highlight_uid)
+/* marks, when given, are a walk's: {current, order_by_node}, each node by its place in the drawing, gaps left out */
+function render_diagram(root, highlight_uid, marks)
 {
     let leaves = 0;
 
@@ -3503,6 +3720,7 @@ function render_diagram(root, highlight_uid)
     const height = (depth_max + 1)*step_y + 2*pad - 20;
     const edges = [];
     const shapes = [];
+    const drawn_nodes = nodes.filter(v => !v.is_gap);
     nodes.forEach(function (node, i) {
         const x = pad + (node.x + 0.5)*step_x;
         const y = pad + 14 + node.depth*step_y;
@@ -3516,6 +3734,10 @@ function render_diagram(root, highlight_uid)
             return;
         }
         const w = width_by_node[i];
+        if (marks) {
+            shapes.push(render_walk_node(node, x, y, w, drawn_nodes.indexOf(node), marks));
+            return;
+        }
         const is_on = (highlight_uid !== null) && (node.uid === highlight_uid);
         const fill = is_on ? 'var(--accent)' : (node.color === 'red' ? 'var(--bad-soft)' : 'var(--node)');
         const stroke = is_on ? 'var(--accent)' : (node.color === 'red' ? 'var(--bad)' : (node.color === 'black' ? 'var(--ink)' : 'var(--line-strong)'));

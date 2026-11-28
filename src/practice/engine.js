@@ -10,6 +10,8 @@
    Between the reference and the attempt of a case, {run_id, is_reference_done: true}: the page's time limit
    starts again there, so it is the attempt's alone.
    The values going out are plain copies, bounded in size; the comparison is made here, on the whole values.
+   The attempt of a plain case whose args hold a tree the page draws runs once more, apart, to note its walk,
+   {steps: [{node, keys}], is_cut}: the nodes it read, numbered in the order the page draws them.
    A case of the author's own holds {sources, params} in place of args: each arg as the JavaScript typed for
    it, read here on every run, so the reference and the attempt each get fresh values. */
 function practice_worker_main()
@@ -20,9 +22,13 @@ function practice_worker_main()
     const PLAIN_ARRAY_LIMIT = 2000;
     const LOGS_LIMIT = 50;
     const LOG_TEXT_LIMIT = 500;
+    const WALK_NODES_LIMIT = 160;
+    const WALK_STEPS_LIMIT = 400;
+    const WALK_KEYS_SKIPPED = new Set(['constructor', 'then', 'toJSON', 'toString', 'valueOf']);
 
     let logs = [];
     let mongodb = null;
+    let walk_open = null;
 
     const console_captured = {
         log: log_push,
@@ -94,7 +100,7 @@ function practice_worker_main()
             attempt = case_observe(job, item, fn_attempt);
         }
         catch (error) {
-            return {status: 'error', expected: plain_from_value(expected), message: text_from_error(error), logs};
+            return {status: 'error', expected: plain_from_value(expected), message: text_from_error(error), logs, walk: walk_record(job, item, fn_attempt, true)};
         }
         const is_matched = is_deep_equal(attempt.observed, expected);
         const message = is_matched ? flaw_find(job, item, attempt) : null;
@@ -104,7 +110,167 @@ function practice_worker_main()
             actual: plain_from_value(attempt.observed),
             message,
             logs,
+            walk: walk_record(job, item, fn_attempt, false),
         };
+    }
+
+    /* the attempt once more, on fresh args, the drawn tree's nodes behind Proxies that note each one it reads;
+       apart from the run that is judged, so a Proxy never changes a verdict, and what it prints is not kept;
+       a walk that throws where the judged run did not met a Proxy, and is dropped: structuredClone takes none,
+       and code that copies the tree walks the copy, so that one is told as {steps: [], is_copied: true} */
+    function walk_record(job, item, fn, is_thrown_judged) {
+        if ((item.kind || 'plain') !== 'plain') {
+            return null;
+        }
+        const args = args_watched_from(args_of_item(item));
+        if (args === null) {
+            return null;
+        }
+        const logs_judged = logs;
+        const out = {steps: [], is_cut: false};
+
+        let thrown = null;
+        logs = [];
+        walk_open = out;
+        try {
+            iterable_drain(job.observe, fn(...args));
+        }
+        catch (error) {
+            thrown = error;
+        }
+        walk_open = null;
+        logs = logs_judged;
+        if (thrown && !is_thrown_judged && (thrown.name === 'DataCloneError')) {
+            return {steps: [], is_cut: false, is_copied: true};
+        }
+        if (thrown && !is_thrown_judged) {
+            return null;
+        }
+        return out;
+    }
+
+    /* a lazy result reads its nodes only as it is taken: taken here as the judged run takes it, its items left unread */
+    function iterable_drain(observe, result) {
+        if ((observe !== 'iterable') || !is_object(result) || (typeof result[Symbol.iterator] !== 'function')) {
+            return;
+        }
+        const iterator = result[Symbol.iterator]();
+        for (let i = 0; i <= 5000; ++i) {
+            if (iterator.next().done) {
+                return;
+            }
+        }
+    }
+
+    /* reads on one node in a row are one step; the step names what was read */
+    function walk_note(index, key) {
+        if ((walk_open === null) || (typeof key !== 'string') || WALK_KEYS_SKIPPED.has(key)) {
+            return;
+        }
+        const steps = walk_open.steps;
+        const last = steps[steps.length - 1];
+        if (last && (last.node === index)) {
+            if (!last.keys.includes(key)) {
+                last.keys.push(key);
+            }
+            return;
+        }
+        if (steps.length >= WALK_STEPS_LIMIT) {
+            walk_open.is_cut = true;
+            walk_open = null;
+            return;
+        }
+        steps.push({node: index, keys: [key]});
+    }
+
+    /* the first arg the page draws as a tree, each of its nodes behind a Proxy; null with no tree, or too big to draw */
+    function args_watched_from(args) {
+        const index = args.findIndex(is_tree_drawn);
+        if (index < 0) {
+            return null;
+        }
+        const roots = Array.isArray(args[index]) ? args[index] : [args[index]];
+        const nodes = nodes_in_drawn_order(roots);
+        if (nodes.length > WALK_NODES_LIMIT) {
+            return null;
+        }
+        const proxy_by_node = new Map();
+        for (const [i, node] of nodes.entries()) {
+            if (is_object(node)) {
+                proxy_by_node.set(node, node_watched_make(node, i));
+            }
+        }
+        for (const node of proxy_by_node.keys()) {
+            node_children_rewire(node, proxy_by_node);
+        }
+        const out = [...args];
+        out[index] = Array.isArray(args[index]) ? roots.map(v => proxy_by_node.get(v)) : proxy_by_node.get(args[index]);
+        return out;
+    }
+
+    function node_watched_make(node, index) {
+        const handler = {
+            get: function (target, key, receiver) {
+                walk_note(index, key);
+                return Reflect.get(target, key, receiver);
+            },
+        };
+        return new Proxy(node, handler);
+    }
+
+    /* a parent hands out its children's Proxies, so the code reaches no node unwatched */
+    function node_children_rewire(node, proxy_by_node) {
+        if (Array.isArray(node.children)) {
+            for (const [i, child] of node.children.entries()) {
+                if (proxy_by_node.has(child)) {
+                    node.children[i] = proxy_by_node.get(child);
+                }
+            }
+            return;
+        }
+        for (const key of ['left', 'right']) {
+            if (proxy_by_node.has(node[key])) {
+                node[key] = proxy_by_node.get(node[key]);
+            }
+        }
+    }
+
+    /* the page draws each node, then its children from the first; past the limit it draws none, so the count stops there */
+    function nodes_in_drawn_order(roots) {
+        const out = [];
+        const stack = [...roots].reverse();
+        while ((stack.length > 0) && (out.length <= WALK_NODES_LIMIT)) {
+            const node = stack.pop();
+            out.push(node);
+            const children = children_drawn_of(node);
+            for (let i = children.length - 1; i >= 0; --i) {
+                stack.push(children[i]);
+            }
+        }
+        return out;
+    }
+
+    /* as the page's children_of(), less the dots it draws for an empty side */
+    function children_drawn_of(node) {
+        if (!is_object(node)) {
+            return [];
+        }
+        if (Array.isArray(node.children)) {
+            return node.children.filter(v => v !== null);
+        }
+        if (('left' in node) || ('right' in node)) {
+            return [node.left, node.right].filter(Boolean);
+        }
+        return [];
+    }
+
+    /* as the page's is_tree_value(): a root, or an array of roots */
+    function is_tree_drawn(value) {
+        return is_tree_root(value) || (Array.isArray(value) && (value.length > 0) && value.every(is_tree_root));
+    }
+
+    function is_tree_root(value) {
+        return is_object(value) && !Array.isArray(value) && (Array.isArray(value.children) || ('left' in value) || ('right' in value) || ('type' in value));
     }
 
     function case_observe(job, item, fn) {
