@@ -1,7 +1,8 @@
 /* The engine of practice.html: runs the code of a topic on its cases, beside the reference solution.
 
    practice_worker_main() is never called in the page: its source is the whole of a Worker, so an endless loop
-   costs the Worker and never the page. Everything it needs is nested inside it.
+   costs the Worker and never the page. Everything it needs is nested inside it, but for MongoDB's shell: the
+   source of practice_mongodb_main() goes into the Worker beside it, called once a case needs a database.
 
    A message in: {run_id, source, reference, fn, observe, check, is_pure, cases, is_reference_only}.
    For each case a message out, in order: {run_id, index, status, expected, actual, args, message, logs};
@@ -19,6 +20,7 @@ function practice_worker_main()
     const LOG_TEXT_LIMIT = 500;
 
     let logs = [];
+    let mongodb = null;
 
     const console_captured = {
         log: log_push,
@@ -127,6 +129,8 @@ function practice_worker_main()
             return parents_observe(args[0]);
         case 'geometry':
             return geometry_observe(args[0]);
+        case 'mongodb':
+            return mongodb_shell().observed_from_db(args.find(v => mongodb_shell().is_db(v)), result);
         default:
             return result;
         }
@@ -142,6 +146,9 @@ function practice_worker_main()
         }
         if ((job.check === 'fresh_nodes') && is_nodes_shared(attempt.result, attempt.args[0])) {
             return 'The result shares node objects with the input. Build new nodes for it.';
+        }
+        if ((job.check === 'one_call') && (mongodb_round_trips_of(attempt.args) > 1)) {
+            return `Done in ${mongodb_round_trips_of(attempt.args)} calls to the database, where one does it: each call is a round trip to the server, and another client can write between two of them.`;
         }
         if (job.is_pure && !is_deep_equal(attempt.args, args_make(item.args))) {
             return 'The arguments were changed. This function must leave its input untouched.';
@@ -159,10 +166,11 @@ function practice_worker_main()
         return false;
     }
 
-    /* the args of a case are data; four markers stand for what data cannot hold:
+    /* the args of a case are data; five markers stand for what data cannot hold:
        {$fn: "<source>"} is a function, {$make: "chain", size} a chain too deep to write down,
-       {$make: "numbers", size, max, seed} an array too long to write down, and
-       {$make: "table", size, seed, version} a table of rows too long to write down, "before" or "after" */
+       {$make: "numbers", size, max, seed} an array too long to write down,
+       {$make: "table", size, seed, version} a table of rows too long to write down, "before" or "after", and
+       {$make: "mongodb", collections, indexes} a database of MongoDB's shell, `db` */
     function args_make(args) {
         const out = [];
         for (const arg of structuredClone(args)) {
@@ -187,7 +195,23 @@ function practice_worker_main()
         if (arg.$make === 'table') {
             return table_from_seed(arg.seed, arg.size, arg.version);
         }
+        if (arg.$make === 'mongodb') {
+            return mongodb_shell().db_make(arg);
+        }
         return arg;
+    }
+
+    /* MongoDB's shell, made at the first case that needs it: it loads mingo */
+    function mongodb_shell() {
+        if (mongodb === null) {
+            mongodb = practice_mongodb_main();
+        }
+        return mongodb;
+    }
+
+    function mongodb_round_trips_of(args) {
+        const db = args.find(v => mongodb_shell().is_db(v));
+        return mongodb_shell().round_trips_of(db);
     }
 
     /* the args as the page shows them: a function by its source, a deep chain by its size */

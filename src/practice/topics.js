@@ -1,22 +1,24 @@
 /* The topics of practice.html, from Tree Gym and Tree Lab: a topic is one function to write.
 
    Each case holds only the args; its expected value comes from the reference solution, `solution`, run on
-   the same args, so a new case is its args alone. Four markers stand for args data cannot hold:
+   the same args, so a new case is its args alone. Five markers stand for args data cannot hold:
    {$fn: "<source>"} is a function, {$make: "chain", size} a chain too deep to write down,
    {$make: "numbers", size, max, seed} an array too long to write down: size whole numbers from 0 to max - 1,
-   the same ones for the same seed, and {$make: "table", size, seed, version} a table of size rows
-   {id, name, price}, version "before", or "after": the same table with rows gone, changed and new.
+   the same ones for the same seed, {$make: "table", size, seed, version} a table of size rows
+   {id, name, price}, version "before", or "after": the same table with rows gone, changed and new, and
+   {$make: "mongodb", collections, indexes} a database of MongoDB's shell, `db`, with those documents.
    A case of kind "probe" calls the function once on the node `start` of `tree`, its nodes linked to
    their parents; "steps" calls it again and again from that node; "lazy" checks a generator stays lazy.
    `observe` says what of a call is compared: "result" the value returned, "node" the uid of the node
    returned, "edit" the value returned and the tree after the call, "iterable" the uids yielded,
-   "parents" where each parent link points, "geometry" the x and y of each node. `check` adds a rule a
-   result equal to the expected one can still break; `is_pure` says the args must stay untouched. `time_limit_ms`,
+   "parents" where each parent link points, "geometry" the x and y of each node, "mongodb" the database's
+   collections after the call and the value returned. `check` adds a rule a result equal to the expected one
+   can still break, "one_call" that the database was called once at most; `is_pure` says the args must stay untouched. `time_limit_ms`,
    when a topic has it, is how long the attempt on one case may run, once its reference has, in place of 4 s.
    `explanation` says how it is solved: `approach` in paragraphs split by a blank line, `example` the input example
    traced, `cost` in time and memory, `pitfalls` the usual mistakes; `sources` are pages to read more, {title, url}.
    A string in `input.example` is shown as it is written: a string param carries its own quotes there. */
-const PRACTICE_GROUPS = ['Fundamentals', 'Walks', 'Search', 'Transformations', 'Editing in place', 'Tree and flat data', 'Parent links', 'Binary trees', 'Binary traversal', 'File systems', 'AVL trees', 'Red-black trees', 'B-trees', 'Arrays'];
+const PRACTICE_GROUPS = ['Fundamentals', 'Walks', 'Search', 'Transformations', 'Editing in place', 'Tree and flat data', 'Parent links', 'Binary trees', 'Binary traversal', 'File systems', 'AVL trees', 'Red-black trees', 'B-trees', 'Arrays', 'MongoDB'];
 
 const PRACTICE_TOPICS = [
     {
@@ -7278,6 +7280,229 @@ function is_same_row(a, b)
             {label: '1,000 rows in each', args: [{$make: 'table', size: 1000, seed: 11, version: 'before'}, {$make: 'table', size: 1000, seed: 11, version: 'after'}]},
             {label: '100,000 rows in each', args: [{$make: 'table', size: 100000, seed: 12, version: 'before'}, {$make: 'table', size: 100000, seed: 12, version: 'after'}]},
             {label: '1,000,000 rows in each', args: [{$make: 'table', size: 1000000, seed: 13, version: 'before'}, {$make: 'table', size: 1000000, seed: 13, version: 'after'}]},
+        ],
+    },
+    {
+        uid: 'mongodb-insert-or-update-by-sku',
+        group: 'MongoDB',
+        level: 1,
+        title: 'Insert or update by sku',
+        fn: 'product_save',
+        params: ['db', 'product'],
+        signature: 'function product_save(db, product)',
+        brief: 'Save `product` into the collection `db.products` in one call to the database: the document with the same `sku` takes the fields of `product` and keeps its other fields; with no document of that `sku`, `product` goes in as a new one.',
+        rules: ['The code is MongoDB\'s shell, mongosh: `db.products.updateOne(…)`, `db.products.find(…).toArray()` and the rest, each call answering at once, with no await.', '`sku` is unique: `db.products` has a unique index on it, and a second document of one sku fails with E11000.', 'A field the stored document has and `product` does not stays as it is.'],
+        input: {text: '`db` is the database, its collection `products` holding documents {sku, name, price} and maybe more fields; the _id the database gives each one is left out of the tests. `product` is a plain object: a `sku` and the fields to save.', example: {db: 'db.products holds [{sku: \'ABC-123\', name: \'Wireless Mouse\', price: 24.99, stock: 7}]', product: {sku: 'ABC-123', name: 'Wireless Mouse', price: 29.99}}},
+        explanation: {
+            approach: 'Insert or update is one write in MongoDB: an update with `upsert: true`. `updateOne({sku: product.sku}, {$set: product}, {upsert: true})` finds the document of that sku and sets the fields of `product` on it, the others left alone; when none matches, it inserts a new document made from the filter\'s equality, `{sku: …}`, with the `$set` applied on top.\n\nOne call does both, on the server, so nothing comes between the look and the write: a find followed by an insert or an update is two round trips, and another client can insert the same sku between them.',
+            example: 'db.products holds ABC-123 at 24.99 with stock 7. The filter {sku: \'ABC-123\'} matches it, so $set writes name and price: price becomes 29.99, stock stays 7, and the result says matchedCount 1, modifiedCount 1. Saving {sku: \'XYZ-789\', …} matches nothing, so the upsert inserts it: upsertedCount 1.',
+            cost: 'One round trip. On the server the unique index on sku finds the document in O(log n); with no index the filter reads the whole collection, O(n).',
+            pitfalls: [
+                '`insertOne(product)` fails with E11000 duplicate key once the sku is stored.',
+                '`updateOne` without `upsert: true` matches nothing for a new sku and inserts nothing.',
+                '`replaceOne` in place of `$set` drops the fields `product` does not have, `stock` here.',
+                'An update without operators, `updateOne(filter, product)`, is refused: "Update document requires atomic operators".',
+            ],
+        },
+        sources: [
+            {title: 'db.collection.updateOne(), MongoDB manual', url: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.updateOne/'},
+            {title: '$set, MongoDB manual', url: 'https://www.mongodb.com/docs/manual/reference/operator/update/set/'},
+        ],
+        hints: ['Which option of updateOne inserts a document when its filter matches none?', 'Filter by the sku and write the fields with $set: the fields it does not name stay.', 'An upsert makes the new document from the filter\'s equality, {sku: …}, then applies the $set to it.'],
+        observe: 'mongodb',
+        check: 'one_call',
+        is_pure: false,
+        from: [],
+        solution: `function product_save(db, product)
+{
+    db.products.updateOne({sku: product.sku}, {$set: product}, {upsert: true});
+}`,
+        solution_php: null,
+        php_note: 'MongoDB\'s shell runs JavaScript',
+        cases: [
+            {label: 'The example', args: [{$make: 'mongodb', collections: {products: [{sku: 'ABC-123', name: 'Wireless Mouse', price: 24.99, stock: 7}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'ABC-123', name: 'Wireless Mouse', price: 29.99}]},
+            {label: 'A new sku', args: [{$make: 'mongodb', collections: {products: [{sku: 'ABC-123', name: 'Wireless Mouse', price: 24.99, stock: 7}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'XYZ-789', name: 'Mechanical Keyboard', price: 89.99}]},
+            {label: 'An empty collection', args: [{$make: 'mongodb', collections: {products: []}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'ABC-123', name: 'Wireless Mouse', price: 29.99}]},
+            {label: 'The other products stay', args: [{$make: 'mongodb', collections: {products: [{sku: 'A-1', name: 'Pen', price: 2}, {sku: 'B-2', name: 'Notebook', price: 12}, {sku: 'C-3', name: 'Lamp', price: 40}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'B-2', price: 15}]},
+            {label: 'A field the stored one lacks', args: [{$make: 'mongodb', collections: {products: [{sku: 'ABC-123', name: 'Wireless Mouse', price: 24.99, stock: 7}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'ABC-123', color: 'black'}]},
+            {label: 'The same values again', args: [{$make: 'mongodb', collections: {products: [{sku: 'ABC-123', name: 'Wireless Mouse', price: 24.99, stock: 7}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'ABC-123', name: 'Wireless Mouse', price: 24.99}]},
+            {label: 'A sku alone, new', args: [{$make: 'mongodb', collections: {products: [{sku: 'A-1', name: 'Pen', price: 2}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'N-1'}]},
+            {label: 'A field that holds an object', args: [{$make: 'mongodb', collections: {products: [{sku: 'D-1', name: 'Desk', size: {w: 120, h: 75}}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'D-1', size: {w: 140}}]},
+        ],
+    },
+    {
+        uid: 'mongodb-replace-by-sku-in-one-bulkwrite',
+        group: 'MongoDB',
+        level: 2,
+        title: 'Replace by sku in one bulkWrite',
+        fn: 'products_replace',
+        params: ['db', 'products'],
+        signature: 'function products_replace(db, products)',
+        brief: 'Store every document of `products` in `db.products` in place of the one with its `sku`, the old fields gone, or as a new one where no document has that `sku`: all of them in one call to the database, a `bulkWrite`.',
+        rules: ['The code is MongoDB\'s shell, mongosh: `db.products.bulkWrite(…)` and the rest, each call answering at once, with no await.', '`sku` is unique: `db.products` has a unique index on it.', 'A stored document `products` does not name stays as it is. `products` may be empty, and names each sku once at most.'],
+        input: {text: '`db` is the database, its collection `products` holding documents with a `sku`; the _id the database gives each one is left out of the tests. `products` is an array of plain objects, each with a `sku`.', example: {db: 'db.products holds [{sku: \'ABC-123\', name: \'Wireless Mouse\', price: 24.99, stock: 7}]', products: [{sku: 'ABC-123', name: 'Wireless Mouse', price: 29.99}, {sku: 'XYZ-789', name: 'Mechanical Keyboard', price: 89.99}]}},
+        explanation: {
+            approach: '`bulkWrite` sends a list of writes in one round trip. Here each is `{replaceOne: {filter: {sku}, replacement: product, upsert: true}}`: the document the filter finds is replaced whole by the replacement, keeping only its _id, and with `upsert: true` a sku not stored goes in as the replacement.\n\n`{ordered: false}` lets the server go on past a write that fails, a duplicate key say, and report every failure at the end; ordered, the default, it stops at the first. Each write here touches a sku of its own, so their order does not count.\n\nAn empty list is refused by bulkWrite itself, "Invalid BulkOperation, Batch cannot be empty": with no products there is nothing to send.',
+            example: 'ABC-123 is stored with stock 7: its replaceOne matches it and puts {sku, name, price} in its place, so stock is gone. XYZ-789 matches nothing and goes in new. The result: matchedCount 1, modifiedCount 1, upsertedCount 1.',
+            cost: 'One round trip for all n products, where a replaceOne each takes n. The server finds each sku by the unique index, O(log m) in a collection of m documents.',
+            pitfalls: [
+                'A replaceOne per product in a loop is n round trips: a thousand products, a thousand waits on the network.',
+                '`bulkWrite([])` throws: return before it when `products` is empty.',
+                'Each operation is an object of one key, `{replaceOne: {…}}`: filter, replacement and upsert go inside it.',
+                '`{$set: product}` keeps the fields `product` lacks, where a replacement drops them.',
+            ],
+        },
+        sources: [
+            {title: 'db.collection.bulkWrite(), MongoDB manual', url: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.bulkWrite/'},
+            {title: 'db.collection.replaceOne(), MongoDB manual', url: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.replaceOne/'},
+        ],
+        hints: ['How many round trips does a loop of replaceOne take for a thousand products?', 'Each product becomes one operation of the list, {replaceOne: {filter, replacement, upsert: true}}.', 'What does bulkWrite do with an empty list?'],
+        observe: 'mongodb',
+        check: 'one_call',
+        is_pure: false,
+        from: [],
+        solution: `function products_replace(db, products)
+{
+    if (products.length === 0) {
+        return;
+    }
+    const operations = [];
+    for (const product of products) {
+        operations.push({
+            replaceOne: {
+                filter: {sku: product.sku},
+                replacement: product,
+                upsert: true,
+            },
+        });
+    }
+    db.products.bulkWrite(operations, {ordered: false});
+}`,
+        solution_php: null,
+        php_note: 'MongoDB\'s shell runs JavaScript',
+        cases: [
+            {label: 'The example', args: [{$make: 'mongodb', collections: {products: [{sku: 'ABC-123', name: 'Wireless Mouse', price: 24.99, stock: 7}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'ABC-123', name: 'Wireless Mouse', price: 29.99}, {sku: 'XYZ-789', name: 'Mechanical Keyboard', price: 89.99}]]},
+            {label: 'An empty collection', args: [{$make: 'mongodb', collections: {products: []}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'ABC-123', name: 'Wireless Mouse', price: 29.99}, {sku: 'XYZ-789', name: 'Mechanical Keyboard', price: 89.99}]]},
+            {label: 'Both stored already', args: [{$make: 'mongodb', collections: {products: [{sku: 'ABC-123', name: 'Mouse', price: 24.99}, {sku: 'XYZ-789', name: 'Keyboard', price: 79.99, stock: 3}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'ABC-123', name: 'Wireless Mouse', price: 29.99}, {sku: 'XYZ-789', name: 'Mechanical Keyboard', price: 89.99}]]},
+            {label: 'No products', args: [{$make: 'mongodb', collections: {products: [{sku: 'ABC-123', name: 'Wireless Mouse', price: 24.99}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, []]},
+            {label: 'One product', args: [{$make: 'mongodb', collections: {products: [{sku: 'ABC-123', name: 'Wireless Mouse', price: 24.99}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'ABC-123', name: 'Wireless Mouse', price: 27.5}]]},
+            {label: 'The other products stay', args: [{$make: 'mongodb', collections: {products: [{sku: 'A-1', name: 'Pen', price: 2}, {sku: 'B-2', name: 'Notebook', price: 12}, {sku: 'C-3', name: 'Lamp', price: 40}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'B-2', name: 'Notebook A5', price: 9}]]},
+            {label: 'The old fields go', args: [{$make: 'mongodb', collections: {products: [{sku: 'D-1', name: 'Desk', price: 300, stock: 4, color: 'oak'}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'D-1', price: 280}]]},
+            {label: 'Five products, three new', args: [{$make: 'mongodb', collections: {products: [{sku: 'A-1', name: 'Pen', price: 2}, {sku: 'B-2', name: 'Notebook', price: 12}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'A-1', name: 'Pen', price: 3}, {sku: 'B-2', name: 'Notebook', price: 12}, {sku: 'C-3', name: 'Lamp', price: 40}, {sku: 'D-4', name: 'Chair', price: 85}, {sku: 'E-5', name: 'Shelf', price: 60}]]},
+        ],
+    },
+    {
+        uid: 'mongodb-set-a-field-only-on-insert',
+        group: 'MongoDB',
+        level: 2,
+        title: 'Set a field only on insert',
+        fn: 'product_save_stamped',
+        params: ['db', 'product', 'now'],
+        signature: 'function product_save_stamped(db, product, now)',
+        brief: 'Save `product` by its `sku` as in Insert or update by sku, in one call to the database, and stamp it with the time `now`: `updated_at` at every save, `created_at` only when the document goes in new, never changed after.',
+        rules: ['The code is MongoDB\'s shell, mongosh: `db.products.updateOne(…)` and the rest, each call answering at once, with no await.', '`sku` is unique: `db.products` has a unique index on it.', '`now` is a time as text, \'2026-11-28T15:30:00Z\': store it as it is. A stored document with no `created_at` gets none from a save.'],
+        input: {text: '`db` is the database, its collection `products` holding documents with a `sku`, most with `created_at` and `updated_at`; the _id the database gives each one is left out of the tests. `product` is a plain object: a `sku` and the fields to save. `now` is the time of the save, as text.', example: {db: 'db.products holds [{sku: \'ABC-123\', price: 24.99, created_at: \'2026-11-01T09:00:00Z\', updated_at: \'2026-11-01T09:00:00Z\'}]', product: {sku: 'ABC-123', price: 29.99}, now: '\'2026-11-28T15:30:00Z\''}},
+        explanation: {
+            approach: '`$setOnInsert` writes its fields only when the update inserts: an upsert that matched nothing. On a document that is there it does nothing. So one update does both: `{$set: {...product, updated_at: now}, $setOnInsert: {created_at: now}}`, with `upsert: true`.\n\nThe two operators must not name one field: `created_at` in both is refused, "Updating the path \'created_at\' would create a conflict at \'created_at\'".',
+            example: 'ABC-123 is stored, created on 11-01. The update matches it: $set writes price and updated_at, $setOnInsert is skipped, so created_at stays 2026-11-01T09:00:00Z. A new sku matches nothing, so the upsert inserts {sku, price, updated_at: now, created_at: now}.',
+            cost: 'One round trip, the document found by the unique index on sku.',
+            pitfalls: [
+                '`created_at` in $set is written at every save, so it says when the product was saved last, not when it was created.',
+                'The same field in $set and in $setOnInsert is refused as a conflict.',
+                'Reading the document first to choose between an insert and an update is two round trips, and another client can insert the sku between them.',
+            ],
+        },
+        sources: [
+            {title: '$setOnInsert, MongoDB manual', url: 'https://www.mongodb.com/docs/manual/reference/operator/update/setOnInsert/'},
+            {title: 'db.collection.updateOne(), MongoDB manual', url: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.updateOne/'},
+        ],
+        hints: ['Which update operator writes only when the update inserts?', 'updated_at goes with the fields of product into $set, created_at alone into $setOnInsert.', 'Can $set and $setOnInsert both name created_at?'],
+        observe: 'mongodb',
+        check: 'one_call',
+        is_pure: false,
+        from: [],
+        solution: `function product_save_stamped(db, product, now)
+{
+    const update = {
+        $set: {...product, updated_at: now},
+        $setOnInsert: {created_at: now},
+    };
+    db.products.updateOne({sku: product.sku}, update, {upsert: true});
+}`,
+        solution_php: null,
+        php_note: 'MongoDB\'s shell runs JavaScript',
+        cases: [
+            {label: 'The example', args: [{$make: 'mongodb', collections: {products: [{sku: 'ABC-123', price: 24.99, created_at: '2026-11-01T09:00:00Z', updated_at: '2026-11-01T09:00:00Z'}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'ABC-123', price: 29.99}, '2026-11-28T15:30:00Z']},
+            {label: 'A new product', args: [{$make: 'mongodb', collections: {products: [{sku: 'ABC-123', price: 24.99, created_at: '2026-11-01T09:00:00Z', updated_at: '2026-11-01T09:00:00Z'}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'XYZ-789', price: 89.99}, '2026-11-28T15:30:00Z']},
+            {label: 'An empty collection', args: [{$make: 'mongodb', collections: {products: []}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'ABC-123', price: 29.99}, '2026-11-28T15:30:00Z']},
+            {label: 'Stored before the stamps', args: [{$make: 'mongodb', collections: {products: [{sku: 'OLD-1', price: 5}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'OLD-1', price: 6}, '2026-11-28T15:30:00Z']},
+            {label: 'The same values again', args: [{$make: 'mongodb', collections: {products: [{sku: 'ABC-123', price: 24.99, created_at: '2026-11-01T09:00:00Z', updated_at: '2026-11-20T12:00:00Z'}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'ABC-123', price: 24.99}, '2026-11-28T15:30:00Z']},
+            {label: 'The other products stay', args: [{$make: 'mongodb', collections: {products: [{sku: 'A-1', price: 2, created_at: '2026-10-01T08:00:00Z', updated_at: '2026-10-01T08:00:00Z'}, {sku: 'B-2', price: 12, created_at: '2026-10-02T08:00:00Z', updated_at: '2026-10-05T08:00:00Z'}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, {sku: 'B-2', price: 11}, '2026-11-28T15:30:00Z']},
+        ],
+    },
+    {
+        uid: 'mongodb-count-what-changed',
+        group: 'MongoDB',
+        level: 2,
+        title: 'Count what changed',
+        fn: 'products_import',
+        params: ['db', 'products'],
+        signature: 'function products_import(db, products)',
+        brief: 'Save every document of `products` by its `sku`, its fields set as in Insert or update by sku, in one `bulkWrite`, and return `{inserted, updated, unchanged}`: how many went in new, how many changed a stored document, and how many found one with those values already.',
+        rules: ['The code is MongoDB\'s shell, mongosh: `db.products.bulkWrite(…)` and the rest, each call answering at once, with no await.', '`sku` is unique: `db.products` has a unique index on it.', '`products` may be empty, and names each sku once at most.'],
+        input: {text: '`db` is the database, its collection `products` holding documents with a `sku`; the _id the database gives each one is left out of the tests. `products` is an array of plain objects, each with a `sku`.', example: {db: 'db.products holds [{sku: \'A-1\', price: 10}, {sku: \'B-2\', price: 20}]', products: [{sku: 'A-1', price: 10}, {sku: 'B-2', price: 25}, {sku: 'C-3', price: 30}]}},
+        explanation: {
+            approach: '`bulkWrite` answers with counts of what it did. With `{updateOne: {filter: {sku}, update: {$set: product}, upsert: true}}` for each product, `upsertedCount` is the documents inserted, `matchedCount` the stored ones the filters found, and `modifiedCount` those of them a $set really changed. A $set that writes the values already there matches without modifying, so the unchanged are `matchedCount − modifiedCount`.\n\n`insertedCount` counts insertOne operations alone: an upsert never adds to it.',
+            example: 'A-1 is stored at 10 and saved at 10: matched, not modified. B-2 goes from 20 to 25: matched and modified. C-3 is not stored: upserted. matchedCount 2, modifiedCount 1, upsertedCount 1, so {inserted: 1, updated: 1, unchanged: 2 − 1 = 1}.',
+            cost: 'One round trip, and the counts come with its answer: no find before or after.',
+            pitfalls: [
+                '`insertedCount` stays 0 here: upserts are counted in `upsertedCount`.',
+                '`matchedCount` alone counts the unchanged documents as updated.',
+                '`bulkWrite([])` throws: an empty `products` returns zeros without a call.',
+                'Counting with finds before and after the write takes more round trips, and another client\'s writes between them change the counts.',
+            ],
+        },
+        sources: [
+            {title: 'db.collection.bulkWrite(), MongoDB manual', url: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.bulkWrite/'},
+            {title: 'db.collection.updateOne(), MongoDB manual', url: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.updateOne/'},
+        ],
+        hints: ['Which fields of bulkWrite\'s result count the inserted, the matched and the modified?', 'A $set that writes the value already there matches the document but does not modify it.', 'unchanged = matchedCount − modifiedCount.'],
+        observe: 'mongodb',
+        check: 'one_call',
+        is_pure: false,
+        from: [],
+        solution: `function products_import(db, products)
+{
+    if (products.length === 0) {
+        return {inserted: 0, updated: 0, unchanged: 0};
+    }
+    const operations = [];
+    for (const product of products) {
+        operations.push({
+            updateOne: {
+                filter: {sku: product.sku},
+                update: {$set: product},
+                upsert: true,
+            },
+        });
+    }
+    const result = db.products.bulkWrite(operations, {ordered: false});
+    return {
+        inserted: result.upsertedCount,
+        updated: result.modifiedCount,
+        unchanged: result.matchedCount - result.modifiedCount,
+    };
+}`,
+        solution_php: null,
+        php_note: 'MongoDB\'s shell runs JavaScript',
+        cases: [
+            {label: 'The example', args: [{$make: 'mongodb', collections: {products: [{sku: 'A-1', price: 10}, {sku: 'B-2', price: 20}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'A-1', price: 10}, {sku: 'B-2', price: 25}, {sku: 'C-3', price: 30}]]},
+            {label: 'All new', args: [{$make: 'mongodb', collections: {products: []}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'A-1', price: 10}, {sku: 'B-2', price: 20}]]},
+            {label: 'All unchanged', args: [{$make: 'mongodb', collections: {products: [{sku: 'A-1', price: 10}, {sku: 'B-2', price: 20}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'B-2', price: 20}, {sku: 'A-1', price: 10}]]},
+            {label: 'All updated', args: [{$make: 'mongodb', collections: {products: [{sku: 'A-1', price: 10}, {sku: 'B-2', price: 20}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'A-1', price: 11}, {sku: 'B-2', price: 21}]]},
+            {label: 'No products', args: [{$make: 'mongodb', collections: {products: [{sku: 'A-1', price: 10}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, []]},
+            {label: 'A new field counts as a change', args: [{$make: 'mongodb', collections: {products: [{sku: 'A-1', price: 10}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'A-1', price: 10, color: 'red'}]]},
+            {label: 'Some fields named, the same values', args: [{$make: 'mongodb', collections: {products: [{sku: 'A-1', name: 'Pen', price: 10, stock: 40}]}, indexes: {products: [{key: {sku: 1}, unique: true}]}}, [{sku: 'A-1', price: 10}]]},
         ],
     },
 ];

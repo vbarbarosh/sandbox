@@ -1290,7 +1290,7 @@
     <div class="brand">
         <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--accent)"/><g stroke="var(--accent-ink)" stroke-width="2.4" stroke-linecap="round"><path d="M16 9v5M16 14l-6 6M16 14l6 6"/></g><g fill="var(--accent-ink)"><circle cx="16" cy="8" r="3"/><circle cx="9" cy="22" r="3"/><circle cx="23" cy="22" r="3"/></g></svg>
         <span class="brand-name">Practice</span>
-        <span class="brand-note">trees and arrays, on the sandbox's engine</span>
+        <span class="brand-note">trees, arrays and MongoDB, on the sandbox's engine</span>
     </div>
     <div class="tabs" role="tablist">
         <button class="tab is-on" id="tab-topics" role="tab">Topics</button>
@@ -1401,6 +1401,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/comment/comment.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/runmode/runmode.min.js"></script>
 <script src="practice/engine.js"></script>
+<script src="practice/mongodb.js"></script>
 <script src="practice/topics.js"></script>
 <script>
 const STORAGE_KEY = 'practice_v1';
@@ -1946,7 +1947,7 @@ function worker_run(job, on_case)
         let silence_timer = 0;
         let next_index = 0;
 
-        const url = URL.createObjectURL(new Blob([`(${practice_worker_main.toString()})();`], {type: 'text/javascript'}));
+        const url = URL.createObjectURL(new Blob([`${practice_mongodb_main.toString()}\n(${practice_worker_main.toString()})();`], {type: 'text/javascript'}));
         const worker = new Worker(url);
         const running = {finish};
         worker_by_slot[slot] = running;
@@ -3349,7 +3350,24 @@ function format_arg(arg)
     if (is_object(arg) && (arg.$make === 'table')) {
         return `${arg.size.toLocaleString('en-US')} rows {id, name, price}, ids 1 to ${arg.size.toLocaleString('en-US')} in a random order (seed ${arg.seed})`;
     }
+    if (is_object(arg) && (arg.$make === 'mongodb')) {
+        return format_mongodb(arg);
+    }
     return format_value_lines(arg, 0);
+}
+
+/* a database of MongoDB's shell: each collection with its documents, then its indexes */
+function format_mongodb(spec)
+{
+    const collections = spec.collections || {};
+    const indexes = spec.indexes || {};
+    const lines = Object.keys(collections).map(v => `db.${v} holds ${format_value_lines(collections[v], 0)}`);
+    for (const name of Object.keys(indexes)) {
+        for (const index of indexes[name]) {
+            lines.push(`db.${name} has ${index.unique ? 'a unique index' : 'an index'} on ${Object.keys(index.key).join(', ')}`);
+        }
+    }
+    return lines.join('\n');
 }
 
 function format_input_example(example)

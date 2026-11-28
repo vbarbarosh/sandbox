@@ -2,7 +2,8 @@
 
 [src/practice.html](../src/practice.html) is a page of its own beside the
 sandbox: tree and array algorithms to practise, one function at a time,
-in JavaScript or PHP. It runs code the way the sandbox does: JavaScript in a
+in JavaScript or PHP, and a practicum of MongoDB writes in its shell's
+JavaScript. It runs code the way the sandbox does: JavaScript in a
 Worker, PHP in php-wasm, through the sandbox's own runner.
 
 The sandbox's top bar has a **Practice** button that opens it, and its own
@@ -54,6 +55,22 @@ have 4 s, and they are JavaScript only: their tests are made in
 JavaScript, and the browser's PHP took 11 s over two arrays of 10 million
 numbers, near its 15 s limit.
 
+The group MongoDB is a practicum of four topics on writing to a collection:
+insert or update by a key, replace in one `bulkWrite`, a field set only on
+insert, and the counts a `bulkWrite` answers with. The code is MongoDB's
+shell, mongosh, `db.products.updateOne(…)` as in the manual, and runs right
+there, in the page's Worker, against a database in memory made for each
+case: [mingo](https://github.com/kofrasa/mingo) matches the filters and
+applies the update operators, and a layer of ours adds what the server does
+around them, as MongoDB's manual describes it: _id, unique indexes, upsert and
+$setOnInsert, replaceOne, bulkWrite and the results of each call. A test
+compares the collection after the call, and the value returned; the _id the
+database made is left out, and a topic of one call fails when the code calls
+the database more than once. mingo loads from jsDelivr at the first MongoDB
+topic run. It is the database in the page, not MongoDB itself: what MongoDB's
+manual does not describe, such as the order of documents a find gives with no
+sort, may differ.
+
 A case's time limit counts its attempt alone: it starts again once the
 reference solution has given the expected value.
 
@@ -63,6 +80,8 @@ reference solution has given the expected value.
 - [src/practice/topics.js](../src/practice/topics.js): the topics, as data.
 - [src/practice/engine.js](../src/practice/engine.js): the Worker that runs
   the code of a topic on its cases, beside its reference solution.
+- [src/practice/mongodb.js](../src/practice/mongodb.js): MongoDB's shell in
+  that Worker, `db` and its collections, for the group MongoDB.
 
 ## Adding a case or a topic
 
