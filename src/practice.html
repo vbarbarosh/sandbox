@@ -3546,9 +3546,12 @@ function render_diagram(root, highlight_uid)
     }
 }
 
-/* a binary node shows both branches when it has one: the empty side is a dot */
+/* a binary node shows both branches when it has one: the empty side is a dot; a value typed where a node goes is a leaf */
 function children_of(node)
 {
+    if (!is_object(node)) {
+        return [];
+    }
     if (Array.isArray(node.children)) {
         return node.children.filter(v => v !== null);
     }
@@ -3560,6 +3563,9 @@ function children_of(node)
 
 function label_of(node)
 {
+    if (!is_object(node)) {
+        return format_value_inline(node);
+    }
     for (const key of ['uid', 'value', 'name', 'id']) {
         if (key in node) {
             return String(node[key]);
