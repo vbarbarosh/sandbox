@@ -63,6 +63,16 @@ test judges, its tree's nodes behind Proxies that note each read; the first
 the copy, and the page says so. PHP runs, and topics whose tests start from
 a node, show no walk.
 
+A test that ends in an error marks the line of your code it was thrown on:
+its background and number in red in the editor, scrolled into view, and
+the line named after the message (`TypeError: … · line 11`). The mark
+follows the test shown, and stays while the editor holds the code that
+ran: a change takes it away, an undo back brings it again. In JavaScript
+the line comes from the error's stack, the first frame of your code, and
+for a syntax error, which has none, from a Worker that only parses the
+code; in PHP from the error itself, or from PHP's own words for a parse
+error. An error with no stack, a thrown string, marks nothing.
+
 The tree topics came from two earlier pages, Tree Gym and Tree Lab: 91 of
 them, in 13 groups, the tasks both pages had merged into one. The group
 Arrays holds two topics on big data. The items of one array missing from

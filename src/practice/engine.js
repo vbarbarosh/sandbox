@@ -25,6 +25,11 @@ function practice_worker_main()
     const WALK_NODES_LIMIT = 160;
     const WALK_STEPS_LIMIT = 400;
     const WALK_KEYS_SKIPPED = new Set(['constructor', 'then', 'toJSON', 'toString', 'valueOf']);
+    const ATTEMPT_FILE = 'practice-attempt.js';
+    const ATTEMPT_FRAME_RE = /practice-attempt\.js:(\d+):\d+/;
+    const REFERENCE_FILE = 'practice-reference.js';
+    const SYNTAX_PARSE_MS = 1000;
+    const SYNTAX_PARSE_HEAD_LINES = 3;
 
     let logs = [];
     let mongodb = null;
@@ -38,39 +43,119 @@ function practice_worker_main()
         debug: log_push,
         table: log_push,
     };
+    const attempt_line_offset = attempt_line_offset_measure();
 
+    /* an error of the author's code carries {line}: the line of his code it was thrown on, as the editor counts
+       them, or null when the browser does not tell it */
     self.onmessage = function (event) {
         const job = event.data;
         let fn_attempt = null;
         let fn_reference = null;
         let source_error = null;
+        let source_line = null;
+        let is_syntax_error = false;
         try {
-            fn_reference = fn_from_source(job.reference, job.fn);
+            fn_reference = fn_from_source(job.reference, job.fn, REFERENCE_FILE);
         }
         catch (error) {
             source_error = `The reference solution does not run: ${text_from_error(error)}`;
         }
         if (!job.is_reference_only && !source_error) {
             try {
-                fn_attempt = fn_from_source(job.source, job.fn);
+                fn_attempt = fn_from_source(job.source, job.fn, ATTEMPT_FILE);
                 if (!fn_attempt) {
                     source_error = `No function named ${job.fn} was found. Keep the name from the starter code.`;
                 }
             }
             catch (error) {
                 source_error = text_from_error(error);
+                source_line = line_from_error(error, job.source);
+                is_syntax_error = (source_line === null) && (error instanceof SyntaxError);
             }
         }
+        if (is_syntax_error) {
+            syntax_line_find(job.source).then(v => cases_post(job, fn_attempt, fn_reference, source_error, v));
+            return;
+        }
+        cases_post(job, fn_attempt, fn_reference, source_error, source_line);
+    };
+
+    function cases_post(job, fn_attempt, fn_reference, source_error, source_line) {
         for (let i = 0, end = job.cases.length; i < end; ++i) {
-            const result = source_error ? {status: 'error', message: source_error, logs: []} : case_run(job, job.cases[i], fn_attempt, fn_reference);
+            const result = source_error ? {status: 'error', message: source_error, line: source_line, logs: []} : case_run(job, job.cases[i], fn_attempt, fn_reference);
             self.postMessage(Object.assign({run_id: job.run_id, index: i}, result));
         }
         self.postMessage({run_id: job.run_id, done: true});
-    };
+    }
 
-    function fn_from_source(source, fn) {
-        const factory = new Function('console', `"use strict";\n${source}\nreturn (typeof ${fn} === "function") ? ${fn} : null;`);
+    /* the file name makes the frames of the author's code known in a stack, apart from the reference's */
+    function fn_from_source(source, fn, file) {
+        const factory = new Function('console', `"use strict";\n${source}\nreturn (typeof ${fn} === "function") ? ${fn} : null;\n//# sourceURL=${file}`);
         return factory(console_captured);
+    }
+
+    /* how many lines fn_from_source puts above the author's line 1, as the browser counts them in a stack */
+    function attempt_line_offset_measure() {
+        try {
+            new Function('console', `"use strict";\nthrow new Error();\n//# sourceURL=${ATTEMPT_FILE}`)();
+        }
+        catch (error) {
+            const line = line_in_stack(error.stack);
+            return (line === null) ? null : line - 1;
+        }
+        return null;
+    }
+
+    function line_from_error(error, source) {
+        const line = line_in_stack(error ? error.stack : null);
+        if ((line === null) || (attempt_line_offset === null)) {
+            return null;
+        }
+        const source_line = line - attempt_line_offset;
+        return ((source_line >= 1) && (source_line <= source.split('\n').length)) ? source_line : null;
+    }
+
+    /* the first frame of the author's code is where it threw, or where it called what threw */
+    function line_in_stack(stack) {
+        const match = (typeof stack === 'string') ? stack.match(ATTEMPT_FRAME_RE) : null;
+        return match ? Number(match[1]) : null;
+    }
+
+    /* a syntax error has no line in its stack: a Worker that only parses the code tells it, as the error of its
+       script; the code sits in a function never called, so a parse that passes runs nothing and says so */
+    function syntax_line_find(source) {
+        return new Promise(function (resolve) {
+            if (typeof Worker !== 'function') {
+                resolve(null);
+                return;
+            }
+            const url = URL.createObjectURL(new Blob([`"use strict";\nfunction practice_parse()\n{\n${source}\n}\nself.postMessage(null);\n`], {type: 'text/javascript'}));
+            const worker = new Worker(url);
+            const timer = setTimeout(() => finish(null), SYNTAX_PARSE_MS);
+            worker.onmessage = function () {
+                finish(null);
+            };
+            worker.onerror = function (event) {
+                event.preventDefault();
+                finish(syntax_line_clamp(source, event.lineno - SYNTAX_PARSE_HEAD_LINES));
+            };
+            function finish(line) {
+                clearTimeout(timer);
+                worker.terminate();
+                URL.revokeObjectURL(url);
+                resolve(line);
+            }
+        });
+    }
+
+    /* the end of input is past the code: told on its last line that is not blank */
+    function syntax_line_clamp(source, line) {
+        const lines = source.split('\n');
+        let last = lines.length;
+        while ((last > 1) && (lines[last - 1].trim() === '')) {
+            --last;
+        }
+        return (line >= 1) ? Math.min(line, last) : null;
     }
 
     /* the reference runs first, on args of its own; then the attempt, on fresh args */
@@ -100,7 +185,7 @@ function practice_worker_main()
             attempt = case_observe(job, item, fn_attempt);
         }
         catch (error) {
-            return {status: 'error', expected: plain_from_value(expected), message: text_from_error(error), logs, walk: walk_record(job, item, fn_attempt, true)};
+            return {status: 'error', expected: plain_from_value(expected), message: text_from_error(error), line: line_from_error(error, job.source), logs, walk: walk_record(job, item, fn_attempt, true)};
         }
         const is_matched = is_deep_equal(attempt.observed, expected);
         const message = is_matched ? flaw_find(job, item, attempt) : null;

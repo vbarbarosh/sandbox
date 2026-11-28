@@ -858,6 +858,15 @@
         color: var(--muted);
     }
 
+    .CodeMirror-linebackground.is-error-line {
+        background: color-mix(in srgb, var(--bad) 22%, transparent);
+    }
+
+    .is-error-line > .CodeMirror-gutter-wrapper .CodeMirror-linenumber {
+        color: var(--bad);
+        font-weight: 700;
+    }
+
     .CodeMirror-cursor {
         border-left-color: var(--ink);
     }
@@ -1513,6 +1522,7 @@ const PHP_WASM_LIBS = [
     {name: 'php8.4-mbstring.so', url: 'https://cdn.jsdelivr.net/npm/php-wasm-mbstring@0.2.0/php8.4-mbstring.so', ini: true},
 ];
 const PHP_CASE_MARK = '@@practice-case@@';
+const PHP_SOLUTION_LINE_RE = /\/snippets\/solution\.php(?: on line |:)(\d+)/;
 
 const topic_by_uid = topics_index_by_uid(PRACTICE_TOPICS);
 
@@ -1529,6 +1539,9 @@ let own_run_seq = 0;
 let own_case_seq = 0;
 let own_timer = 0;
 let walk_timer = 0;
+/* the code the last run ran: the line of an error is marked in the editor only while the editor holds it */
+let run_code = null;
+let error_line_handle = null;
 const worker_by_slot = {};
 let php_runner = null;
 let history_open_time = null;
@@ -1792,6 +1805,7 @@ function change_editor()
 {
     clearTimeout(draft_timer);
     draft_timer = setTimeout(draft_flush, 400);
+    refresh_error_line();
 }
 
 function editor_indent(cm)
@@ -1864,6 +1878,7 @@ function lang_switch(lang)
         item.status = 'idle';
         item.actual = undefined;
         item.message = null;
+        item.line = null;
         item.logs = [];
         item.walk = null;
     }
@@ -1919,10 +1934,12 @@ function tests_run(mode)
     const topic = topic_find_active();
     const code = editor.getValue();
     const indexes = case_indexes_of_run(mode);
+    run_code = code;
     for (const item of state.cases) {
         item.status = 'idle';
         item.actual = undefined;
         item.message = null;
+        item.line = null;
         item.logs = [];
         item.walk = null;
     }
@@ -1978,6 +1995,7 @@ function case_result_set(index, result)
     }
     item.actual = result.actual;
     item.message = result.message || null;
+    item.line = result.line || null;
     item.logs = result.logs || [];
     item.walk = result.walk || null;
     refresh_case_chip(index);
@@ -2121,15 +2139,16 @@ async function php_tests_run(topic, code, indexes)
     }
     const observed_by_index = php_cases_from_stdout(result.stdout || '');
     const crash = crash_text_from_php(result);
+    const crash_line = crash ? line_of_php_crash(crash) : null;
     for (const [i, {index, reference}] of runnable.entries()) {
         const observed = observed_by_index[i];
         if (!observed) {
-            case_result_set(index, {status: 'error', expected: reference.expected, message: crash || 'The script stopped before this case.', logs: []});
+            case_result_set(index, {status: 'error', expected: reference.expected, message: crash || 'The script stopped before this case.', line: crash_line, logs: []});
             continue;
         }
         const logs = observed.output ? observed.output.split('\n').filter(Boolean) : [];
         if (observed.error) {
-            case_result_set(index, {status: 'error', expected: reference.expected, message: observed.error, logs});
+            case_result_set(index, {status: 'error', expected: reference.expected, message: observed.error, line: observed.line, logs});
             continue;
         }
         const is_matched = is_value_equal(observed.observed, reference.expected);
@@ -2184,6 +2203,18 @@ function php_harness_render(topic)
         '    }',
         '    return $out;',
         '}',
+        'function practice_line_of($error)',
+        '{',
+        '    if ($error->getFile() === \'/snippets/solution.php\') {',
+        '        return $error->getLine();',
+        '    }',
+        '    foreach ($error->getTrace() as $frame) {',
+        '        if (($frame[\'file\'] ?? \'\') === \'/snippets/solution.php\') {',
+        '            return $frame[\'line\'];',
+        '        }',
+        '    }',
+        '    return null;',
+        '}',
         '$cases = json_decode(file_get_contents(\'/snippets/cases.json\'));',
         'foreach ($cases as $index => $args) {',
         `    $args = array_pad($args, ${topic.params.length}, null);`,
@@ -2197,6 +2228,7 @@ function php_harness_render(topic)
         '    }',
         '    catch (Throwable $error) {',
         '        $out[\'error\'] = get_class($error) . \': \' . $error->getMessage();',
+        '        $out[\'line\'] = practice_line_of($error);',
         '    }',
         '    $out[\'output\'] = ob_get_clean();',
         '    $out[\'is_changed\'] = (json_encode($args) !== $before);',
@@ -2228,6 +2260,13 @@ function crash_text_from_php(result)
 {
     const text = [result.stderr, (result.stdout || '').split('\n').filter(v => !v.startsWith(PHP_CASE_MARK)).join('\n')].join('\n').trim();
     return text || null;
+}
+
+/* PHP names the line in its own words: "in /snippets/solution.php on line 7", or "solution.php:7" when uncaught */
+function line_of_php_crash(crash)
+{
+    const match = crash.match(PHP_SOLUTION_LINE_RE);
+    return match ? Number(match[1]) : null;
 }
 
 function php_run(code, files)
@@ -3218,6 +3257,7 @@ function refresh_case_detail()
 {
     const box = document.getElementById('case-detail');
     const item = state.cases[state.case_index];
+    refresh_error_line();
     if (item && item.item.is_own) {
         refresh_own_case_detail(box, item);
         return;
@@ -3237,13 +3277,36 @@ function refresh_case_detail()
     refresh_case_walk();
 }
 
+/* the line the shown test's error was thrown on is marked in the editor, and scrolled to once it is a new one */
+function refresh_error_line()
+{
+    const item = state.cases[state.case_index];
+    const line_before = error_line_handle ? editor.getLineNumber(error_line_handle) : null;
+    if (error_line_handle) {
+        editor.removeLineClass(error_line_handle, 'background', 'is-error-line');
+        editor.removeLineClass(error_line_handle, 'wrap', 'is-error-line');
+        error_line_handle = null;
+    }
+    if (!item || !item.line || (item.line > editor.lineCount()) || (editor.getValue() !== run_code)) {
+        return;
+    }
+    const line = item.line - 1;
+    error_line_handle = editor.addLineClass(line, 'background', 'is-error-line');
+    editor.addLineClass(line, 'wrap', 'is-error-line');
+    if (line !== line_before) {
+        editor.scrollIntoView({line, ch: 0}, 40);
+    }
+}
+
 /* what went wrong, the expected value beside the result, and what the code printed */
 function render_case_outcome(item)
 {
     const html = [];
     const message = item.message || item.reference_problem;
     if (message) {
-        html.push(`<div class="message">${esc(message)}</div>`);
+        const is_line_told = !item.line || message.endsWith(`on line ${item.line}`);
+        const message_text = is_line_told ? message : `${message} · line ${item.line}`;
+        html.push(`<div class="message">${esc(message_text)}</div>`);
     }
     const actual_class = (item.status === 'pass') ? 'is-pass' : (((item.status === 'fail') || (item.status === 'error')) ? 'is-fail' : '');
     const expected_html = (item.expected === undefined) ? `<div class="mono">${item.reference_problem ? 'none: see above' : 'working it out…'}</div>` : render_value_box(item.expected, '');
@@ -3467,6 +3530,7 @@ function input_case_detail(event)
     item.args = null;
     item.reference_problem = null;
     item.message = null;
+    item.line = null;
     item.logs = [];
     item.walk = null;
     own_run_seq += 1;
