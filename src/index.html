@@ -975,9 +975,9 @@ isolation_start();
 
   function workspaces_read() {
       try {
-          const out = JSON.parse(localStorage.getItem(WORKSPACES_LS));
-          if (out && Array.isArray(out.list) && out.list.length) {
-              return out;
+          const workspaces = JSON.parse(localStorage.getItem(WORKSPACES_LS));
+          if (workspaces && Array.isArray(workspaces.list) && workspaces.list.length) {
+              return workspaces;
           }
       }
       catch (error) {
@@ -1549,17 +1549,17 @@ isolation_start();
       self.document = {};
       /* php-wasm waits on navigator.locks, which an opaque origin refuses; without it, it locks in memory */
       Object.defineProperty(WorkerNavigator.prototype, 'locks', {get: () => undefined, configurable: true});
-      const out = [];
-      const err = [];
+      const stdout_parts = [];
+      const stderr_parts = [];
       let php = null;
       let used = false;
       let chain = import(php_wasm_url).then(function (module) {
           php = new module.PhpWeb({version: '8.4', sharedLibs: shared_libs});
           php.addEventListener('output', function (event) {
-              out.push(event.detail.join(''));
+              stdout_parts.push(event.detail.join(''));
           });
           php.addEventListener('error', function (event) {
-              err.push(event.detail.join(''));
+              stderr_parts.push(event.detail.join(''));
           });
           return php.binary;
       });
@@ -1571,8 +1571,8 @@ isolation_start();
               await php.refresh();
           }
           used = true;
-          out.length = 0;
-          err.length = 0;
+          stdout_parts.length = 0;
+          stderr_parts.length = 0;
           for (const file of job.files) {
               let dir = '';
               for (const part of file.path.split('/').slice(0, -1)) {
@@ -1586,14 +1586,14 @@ isolation_start();
           }
           self.postMessage({id: job.id, started: true});
           const ret = await php.run(job.code);
-          return {id: job.id, ret, stdout: out.join(''), stderr: err.join('')};
+          return {id: job.id, ret, stdout: stdout_parts.join(''), stderr: stderr_parts.join('')};
       }
       self.onmessage = function (event) {
           const job = event.data;
           chain = chain.then(() => job_run(job)).then(function (result) {
               self.postMessage(result);
           }).catch(function (error) {
-              self.postMessage({id: job.id, ret: -1, stdout: out.join(''), stderr: String((error && error.message) || error)});
+              self.postMessage({id: job.id, ret: -1, stdout: stdout_parts.join(''), stderr: String((error && error.message) || error)});
           });
       };
   }
@@ -2809,14 +2809,14 @@ function error_from_call(fn)
   /* npm wants a lowercase name with no spaces; the folder's own name is kept as it is */
   function render_node_package_json(example, folder_name) {
       const name = folder_name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[._-]+/, '') || 'project';
-      const out = {name, version: '1.0.0', private: true, main: 'index.js'};
+      const manifest = {name, version: '1.0.0', private: true, main: 'index.js'};
       if (example.is_module) {
-          out.type = 'module';
+          manifest.type = 'module';
       }
       if (example.dependencies) {
-          out.dependencies = example.dependencies;
+          manifest.dependencies = example.dependencies;
       }
-      return `${JSON.stringify(out, null, 4)}\n`;
+      return `${JSON.stringify(manifest, null, 4)}\n`;
   }
 
   /* a project never goes inside another: opened from a project's file, the new one goes beside that project */
