@@ -33,7 +33,9 @@ columns of a tree, Bottom view by column, draws its example on them
 instead, right under the task's first line: a band for each column, its
 number on top and the depth of each row beside it, the deepest node of
 each column in green with an arrow from below to its value; the
-Explanation draws it again over the example it traces. **Tests** previews
+Explanation draws it again over the example it traces, and Tests draws
+each test's tree, and your input's, the same way, the walk of your code
+on it too. **Tests** previews
 one test: the examples, the first three tests, then the others, each a
 numbered chip in the colour of its result; the one picked shows the value
 expected beside the one returned, then the tree it starts from.

@@ -17,8 +17,9 @@
    when a topic has it, is how long the attempt on one case may run, once its reference has, in place of 4 s.
    `explanation` says how it is solved: `approach` in paragraphs split by a blank line, `example` the input example
    traced, `cost` in time and memory, `pitfalls` the usual mistakes; `sources` are pages to read more, {title, url}.
-   `diagram: "columns"` draws the binary tree of `input.example` on its columns, a left child one column left of its
-   parent and a right child one right, the deepest node of each column marked; the other topics draw it as a tidy tree.
+   `diagram: "columns"` draws the topic's binary trees, of `input.example` and of each test, on their columns, a left
+   child one column left of its parent and a right child one right, the deepest node of each column marked; the other
+   topics draw them as tidy trees.
    A string in `input.example` is shown as it is written: a string param carries its own quotes there. */
 const PRACTICE_GROUPS = ['Fundamentals', 'Walks', 'Search', 'Transformations', 'Editing in place', 'Tree and flat data', 'Parent links', 'Binary trees', 'Binary traversal', 'File systems', 'AVL trees', 'Red-black trees', 'B-trees', 'Arrays', 'MongoDB'];
 
