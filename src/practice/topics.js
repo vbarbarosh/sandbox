@@ -18,8 +18,10 @@
    `explanation` says how it is solved: `approach` in paragraphs split by a blank line, `example` the input example
    traced, `cost` in time and memory, `pitfalls` the usual mistakes; `sources` are pages to read more, {title, url}.
    `diagram: "columns"` draws the topic's binary trees, of `input.example` and of each test, on their columns, a left
-   child one column left of its parent and a right child one right, the deepest node of each column marked; the other
-   topics draw them as tidy trees.
+   child one column left of its parent and a right child one right, the deepest node of each column marked.
+   `diagram: "threads"` draws them for inorder, each node in a column of its own so that they read from left to right
+   in inorder, the threads of Morris traversal dashed, the values in that order under the tree. The other topics draw
+   them as tidy trees.
    A string in `input.example` is shown as it is written: a string param carries its own quotes there. */
 const PRACTICE_GROUPS = ['Fundamentals', 'Walks', 'Search', 'Transformations', 'Editing in place', 'Tree and flat data', 'Parent links', 'Binary trees', 'Binary traversal', 'File systems', 'AVL trees', 'Red-black trees', 'B-trees', 'Arrays', 'MongoDB'];
 
@@ -5131,24 +5133,30 @@ function binary_tree_list_bottom_view($root)
         fn: 'binary_tree_traverse_morris',
         params: ['root'],
         signature: 'function binary_tree_traverse_morris(root)',
-        brief: 'Return inorder values using constant extra traversal space.',
-        rules: ['The result array is excluded from the space limit. Temporarily thread right pointers and restore every pointer before returning.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree’s values in inorder, each node after its whole left subtree and before its right one, with no stack and no recursion: the way back up to a node is a thread, a pointer set in the tree for a while.',
+        rules: [
+            'Inorder is the tree read from left to right. Drawn with each node in a column of its own, as in the example, the nodes from left to right give it: [8, 4, 9, 2, 10, 7, 5].',
+            'Use constant extra space: a few variables, and no stack, no queue, no recursion, no list of nodes. The result array does not count.',
+            'The way back is a thread: the last node of a node’s left subtree, its rightmost, has `right` null. Point that `right` at the node (dashed in the drawing), go down the left subtree, and when the walk comes back along the thread, set it to null again. Every pointer must be as it was when you return. An empty tree gives [].',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 10, left: {value: 4, left: {value: 8, left: null, right: null}, right: {value: 2, left: {value: 9, left: null, right: null}, right: null}}, right: {value: 7, left: null, right: {value: 5, left: null, right: null}}}}},
+        diagram: 'threads',
         explanation: {
             approach: 'Inorder has to come back to a node after its left subtree is done. Recursion and the stack version remember the way back on a stack, O(h) memory. Morris traversal stores it in the tree itself. The node visited just before `current` in inorder, its inorder predecessor, is the rightmost node of `current`’s left subtree, and that node’s `right` is `null`; pointing it back at `current` makes a path home, a thread.\n\nThere is one pointer, `current`. If it has no left child, emit it and go right. Otherwise find the predecessor: step to the left child, then go right while `right` is neither `null` nor `current`. If the predecessor’s `right` is `null`, this is the first visit: set the thread, `predecessor.right = current`, and go left. If it points to `current`, the left subtree is done and the walk has just come back along the thread: remove it, `predecessor.right = null`, emit `current`, and go right.\n\nEach thread is set once and removed once, so when the loop ends the tree is exactly as it was, which the rules require. The extra memory is a few variables, O(1), not counting the output.',
-            example: 'The root 5 has no left child and a right child 8. `current` is 5, with no left child: emit 5 and go right to 8. 8 has no left child either: emit 8 and go right, to `null`, which ends the loop. The result is [5, 8], and no thread was made, since no node has a left subtree. With 2 and children 1 and 3 the threads show: at 2 the predecessor is 1, whose `right` is `null`, so set 1.right = 2 and go to 1; 1 has no left child, so emit 1 and follow the thread back to 2; now the predecessor’s `right` is 2, so remove the thread, emit 2, go to 3 and emit it. The result is [1, 2, 3], with 1.right `null` again.',
+            example: 'Three nodes have a left subtree, 10, 4 and 2, so the walk sets three threads, dashed in the drawing: 2 → 10, 8 → 4 and 9 → 2. `current` starts at 10. Its predecessor is the rightmost node under its left child: 4, then right to 2, whose `right` is `null`; set 2.right = 10 and go left to 4. At 4 the predecessor is 8: set 8.right = 4 and go to 8. 8 has no left child: emit 8 and follow its `right`, the thread, back to 4. At 4 again the predecessor’s `right` is 4: remove the thread, emit 4 and go right to 2. At 2 the predecessor is 9: set 9.right = 2, go to 9, emit 9 and follow the thread back to 2; remove it, emit 2 and go right along 2’s own thread, up to 10. At 10 the search for the predecessor walks 4 → 2 again and stops at 2, whose `right` is 10: remove it, emit 10, go right to 7 and emit it, then to 5 and emit it; 5.right is `null`, which ends the loop. The result is [8, 4, 9, 2, 10, 7, 5], and every thread is gone.',
             cost: 'Time O(n): each predecessor search walks down the right edge of a left subtree twice in all, once to set the thread and once to remove it, and those edges add up to less than n. Memory O(1) besides the output.',
             pitfalls: [
                 'Stopping the predecessor search only at `null` loops forever once a thread is set: it must also stop at `current`.',
                 'Not removing a thread changes the input, which the rules forbid, and the next walk over the tree goes round in a loop.',
                 'Emitting `current` when the thread is set, before going left, gives preorder instead of inorder.',
+                'The predecessor is the rightmost node under the left child, not the left child itself: for 10 it is 2, reached 4 → 2. A thread on 4 would overwrite 4.right and lose 2 and 9.',
             ],
         },
         sources: [
             {title: 'Tree traversal, Wikipedia', url: 'https://en.wikipedia.org/wiki/Tree_traversal#Morris_in-order_traversal_using_threading'},
             {title: 'Threaded binary tree, Wikipedia', url: 'https://en.wikipedia.org/wiki/Threaded_binary_tree'},
         ],
-        hints: ['The inorder predecessor of a node lives at the rightmost end of its left subtree.'],
+        hints: ['The inorder predecessor of a node lives at the rightmost end of its left subtree.', 'Before going down to the left, point that predecessor’s `right` at the current node; meeting the thread again means the left side is done.'],
         observe: 'result',
         check: null,
         is_pure: true,
@@ -5209,6 +5217,7 @@ function binary_tree_traverse_morris($root)
     return $out;
 }`,
         cases: [
+            {label: 'The example', args: [{value: 10, left: {value: 4, left: {value: 8, left: null, right: null}, right: {value: 2, left: {value: 9, left: null, right: null}, right: null}}, right: {value: 7, left: null, right: {value: 5, left: null, right: null}}}]},
             {label: 'Several threads must be removed', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Threading an uneven tree', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'No left subtree to thread', args: [{value: 1, left: null, right: {value: 2, left: null, right: null}}]},

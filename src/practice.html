@@ -3116,8 +3116,9 @@ function refresh_topic()
     const drawn = Object.values(topic.input.example).find(v => is_tree_root(v) || (Array.isArray(v) && v.length && v.every(is_tree_root)));
     document.getElementById('task-side').hidden = !drawn;
     document.getElementById('task-diagram').innerHTML = drawn ? render_topic_tree(drawn) : '';
-    /* a task about the columns of a tree shows them first, right under its brief; the others draw the example after it */
-    const after_drawing = (topic.diagram === 'columns') ? document.getElementById('topic-task') : document.getElementById('topic-hints').parentNode;
+    /* a task with a drawing of its own, on columns or with threads, shows it first, right under its brief; the others
+       draw the example after it */
+    const after_drawing = topic.diagram ? document.getElementById('topic-task') : document.getElementById('topic-hints').parentNode;
     document.getElementById('pane-task').insertBefore(document.getElementById('task-side'), after_drawing);
     refresh_explanation();
     refresh_hints();
@@ -3131,8 +3132,8 @@ function refresh_explanation()
     const topic = topic_find_active();
     const explanation = topic.explanation;
     const html = explanation.approach.split(/\n\n+/).map(v => `<p>${render_text(v)}</p>`);
-    const columns_html = (topic.diagram === 'columns') ? render_column_diagram(topic.input.example.root) : '';
-    html.push(`<div class="example"><span class="example-label">On the example</span>${columns_html}${render_text(explanation.example)}</div>`);
+    const drawing_html = topic.diagram ? render_topic_tree(topic.input.example.root) : '';
+    html.push(`<div class="example"><span class="example-label">On the example</span>${drawing_html}${render_text(explanation.example)}</div>`);
     if (explanation.cost) {
         html.push(`<div class="explain-part"><span class="example-label">Cost</span>${render_text(explanation.cost)}</div>`);
     }
@@ -3864,14 +3865,113 @@ function render_diagram(root, highlight_uid, marks)
     }
 }
 
-/* a tree of the active topic, its example's or a test's: a topic on columns draws one binary tree on them, the walk
-   of the code too; every other tree is drawn as a tidy tree */
+/* a tree of the active topic, its example's or a test's: a topic on columns draws one binary tree on them, a topic on
+   threads for its inorder, the walk of the code too; every other tree is drawn as a tidy tree */
 function render_topic_tree(root, marks)
 {
-    if ((topic_find_active().diagram === 'columns') && !Array.isArray(root)) {
+    if (Array.isArray(root)) {
+        return render_diagram(root, null, marks);
+    }
+    switch (topic_find_active().diagram) {
+    case 'columns':
         return render_column_diagram(root, marks);
+    case 'threads':
+        return render_thread_diagram(root, marks);
     }
     return render_diagram(root, null, marks);
+}
+
+/* a binary tree drawn for its inorder: each node in a column of its own, in inorder, so the nodes read from left to
+   right are the inorder; dashed, the threads Morris traversal sets for a while, from the last node of each left
+   subtree up to the node above it; under the tree, the values in that order, the result.
+   marks, when given, are a walk's, as render_diagram takes them: each node by its place in preorder */
+function render_thread_diagram(root, marks)
+{
+    const nodes = tree_nodes_in_order(root);
+    if (nodes.length > DIAGRAM_NODES_LIMIT) {
+        return `<div class="diagram"><div class="diagram-note">Over ${DIAGRAM_NODES_LIMIT} nodes: too many to draw; the args below hold them all.</div></div>`;
+    }
+    const placed = [];
+    node_place(root, 0, null);
+    if (!placed.length) {
+        return '';
+    }
+
+    const index_by_node = new Map(nodes.map((v, i) => [v, i]));
+    const thread_count = placed.filter(v => v.predecessor).length;
+    const node_r = Math.max(16, ...placed.map(v => 4*label_of(v.node).length + 8));
+    const step_x = Math.max(48, 2*node_r + 16);
+    const step_y = 58;
+    const pad = 10;
+    const gutter = 64;
+    const top_y = pad + node_r + 8;
+    const depth_max = Math.max(...placed.map(v => v.depth));
+    const cell_y = top_y + depth_max*step_y + node_r + 26;
+    const cell_h = 28;
+    const width = gutter + placed.length*step_x + 2*pad;
+    const height = cell_y + cell_h + pad;
+    const bands = [];
+    const edges = [];
+    const threads = [];
+    const shapes = [];
+    for (const item of placed) {
+        const left = pad + gutter + item.x*step_x;
+        bands.push(`<rect x="${left + 3}" y="${pad}" width="${step_x - 6}" height="${height - 2*pad}" rx="6" fill="var(--node)" fill-opacity="0.5" stroke="var(--line)"/>`);
+        shapes.push(`<rect x="${left + 6}" y="${cell_y}" width="${step_x - 12}" height="${cell_h}" rx="4" fill="var(--ok-soft)" stroke="var(--ok)"/><text x="${left + step_x/2}" y="${cell_y + 18.5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="13" font-weight="600" fill="var(--ok)">${esc(label_of(item.node))}</text>`);
+    }
+    bands.push(`<text x="${pad + gutter - 10}" y="${cell_y + 18.5}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--ok)">result</text>`);
+    if (thread_count) {
+        bands.push(`<line x1="${pad}" y1="${top_y - 4}" x2="${pad + 14}" y2="${top_y - 4}" stroke="var(--warn)" stroke-width="1.8" stroke-dasharray="5 4"/><text x="${pad + gutter - 10}" y="${top_y}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--warn)">thread</text>`);
+    }
+    for (const item of placed) {
+        const x = pad + gutter + (item.x + 0.5)*step_x;
+        const y = top_y + item.depth*step_y;
+        if (item.parent) {
+            edges.push(`<line x1="${pad + gutter + (item.parent.x + 0.5)*step_x}" y1="${top_y + item.parent.depth*step_y}" x2="${x}" y2="${y}" stroke="var(--edge)" stroke-width="1.5"/>`);
+        }
+        /* the thread leaves the predecessor's empty right side, runs along its row and climbs this node's column, which
+           holds no other node, to the node's bottom */
+        if (item.predecessor) {
+            const from_x = pad + gutter + (item.predecessor.x + 0.5)*step_x + node_r;
+            const from_y = top_y + item.predecessor.depth*step_y;
+            const to_y = y + node_r + 3;
+            threads.push(`<path d="M ${from_x} ${from_y} Q ${x} ${from_y} ${x} ${to_y + 6}" fill="none" stroke="var(--warn)" stroke-width="1.8" stroke-dasharray="5 4"/>`);
+            threads.push(`<path d="M ${x - 5} ${to_y + 7} L ${x} ${to_y} L ${x + 5} ${to_y + 7} Z" fill="var(--warn)"/>`);
+        }
+        /* a node the walk read is lit as render_walk_node lights it, its number on its ring */
+        const index = (marks && is_object(item.node)) ? index_by_node.get(item.node) : undefined;
+        const order = (index === undefined) ? undefined : marks.order_by_node[index];
+        const is_current = (index !== undefined) && (index === marks.current);
+        const fill = is_current ? 'var(--accent)' : ((order === undefined) ? 'var(--node)' : 'var(--accent-soft)');
+        const stroke = (order === undefined) ? 'var(--line-strong)' : 'var(--accent)';
+        const ink = is_current ? 'var(--accent-ink)' : 'var(--ink)';
+        shapes.push(`<circle cx="${x}" cy="${y}" r="${node_r}" fill="${fill}" stroke="${stroke}" stroke-width="${is_current ? 2 : 1.5}"/><text x="${x}" y="${y + 4.5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="13" font-weight="600" fill="${ink}">${esc(label_of(item.node))}</text>`);
+        if (order !== undefined) {
+            const bx = x + 0.72*node_r;
+            const by = y - 0.72*node_r;
+            shapes.push(`<circle cx="${bx}" cy="${by}" r="8.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.2"/><text x="${bx}" y="${by + 3.5}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10" font-weight="600" fill="var(--accent)">${order}</text>`);
+        }
+    }
+    const values = placed.map(v => label_of(v.node));
+    const threads_note = thread_count ? `Dashed: the walk’s ${format_count(thread_count, 'thread', 'threads')}, each from the last node of a left subtree up to the node above it, set on the way down and removed on the way back.` : 'No node has a left subtree, so the walk sets no thread.';
+    return `<div class="diagram diagram-columns"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${bands.join('')}${edges.join('')}${threads.join('')}${shapes.join('')}</svg><div class="diagram-note">Each node has a column of its own, so read from left to right the nodes give the inorder, in green: [${esc(values.join(', '))}]. ${threads_note}</div></div>`;
+    /* inorder: the left subtree, the node, the right subtree; the node placed last before this one, once its left
+       subtree is placed, is the rightmost node of that subtree, its predecessor */
+    function node_place(node, depth, parent) {
+        if ((node === null) || (node === undefined)) {
+            return;
+        }
+        const item = {node, depth, parent, x: 0, predecessor: null};
+        if (is_object(node) && (node.left !== null) && (node.left !== undefined)) {
+            node_place(node.left, depth + 1, item);
+            item.predecessor = placed[placed.length - 1];
+        }
+        item.x = placed.length;
+        placed.push(item);
+        if (is_object(node)) {
+            node_place(node.right, depth + 1, item);
+        }
+    }
 }
 
 /* a binary tree on its columns: the root in column 0, a left child one column left of its parent, a right child one
