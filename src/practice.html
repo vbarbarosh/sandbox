@@ -1489,9 +1489,14 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/comment/comment.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/runmode/runmode.min.js"></script>
-<script src="practice/engine.js"></script>
-<script src="practice/mongodb.js"></script>
-<script src="practice/topics.js"></script>
+<script>
+    /* GitHub Pages lets a browser keep each file 10 minutes, and a reload takes the page anew but its scripts from
+       that cache: a new page over the old topics.js. Every file of a deploy has its time, so the scripts are asked
+       for by the page's own: each deploy gives them new addresses, which no cache holds */
+    for (const src of ['practice/engine.js', 'practice/mongodb.js', 'practice/topics.js']) {
+        document.write(`<script src="${src}?v=${encodeURIComponent(document.lastModified)}"><\/script>`);
+    }
+</script>
 <script>
 const STORAGE_KEY = 'practice_v1';
 /* the sandbox's key: one theme for both pages */
