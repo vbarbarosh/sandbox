@@ -1531,6 +1531,17 @@ const OWN_INPUT_ROWS_MAX = 16;
 const WALK_STEP_MS = 600;
 const PHP_RUN_LIMIT_MS = 15000;
 const DIAGRAM_NODES_LIMIT = 160;
+
+/* what a task's drawing makes of a node: plain, the answer (ok), what breaks the rule (bad), what moves (warn), what
+   leads (accent), what the task leaves out (dim); a badge on its ring takes the colour given */
+const TASK_TONES = {
+    plain: {fill: 'var(--node)', stroke: 'var(--line-strong)', ink: 'var(--ink)', width: 1.5, badge: 'var(--ok)'},
+    ok: {fill: 'var(--ok-soft)', stroke: 'var(--ok)', ink: 'var(--ink)', width: 2, badge: 'var(--ok)'},
+    bad: {fill: 'var(--bad-soft)', stroke: 'var(--bad)', ink: 'var(--ink)', width: 2, badge: 'var(--bad)'},
+    warn: {fill: 'var(--warn-soft)', stroke: 'var(--warn)', ink: 'var(--ink)', width: 2, badge: 'var(--warn)'},
+    accent: {fill: 'var(--accent-soft)', stroke: 'var(--accent)', ink: 'var(--ink)', width: 2, badge: 'var(--accent)'},
+    dim: {fill: 'var(--node)', stroke: 'var(--line)', ink: 'var(--muted)', width: 1.2, badge: 'var(--muted)'},
+};
 const LEVEL_NAMES = ['', 'Easy', 'Medium', 'Hard'];
 const LANG_NAMES = {js: 'JavaScript', php: 'PHP'};
 
@@ -3866,17 +3877,24 @@ function render_diagram(root, highlight_uid, marks)
 }
 
 /* a tree of the active topic, its example's or a test's: a topic on columns draws one binary tree on them, a topic on
-   threads for its inorder, the walk of the code too; every other tree is drawn as a tidy tree */
+   threads for its inorder, a traversal numbered in its order, the walk of the code too; every other tree is drawn as a
+   tidy tree */
 function render_topic_tree(root, marks)
 {
     if (Array.isArray(root)) {
         return render_diagram(root, null, marks);
     }
-    switch (topic_find_active().diagram) {
+    const kind = topic_find_active().diagram;
+    switch (kind) {
     case 'columns':
         return render_column_diagram(root, marks);
     case 'threads':
         return render_thread_diagram(root, marks);
+    case 'preorder':
+    case 'inorder':
+    case 'postorder':
+    case 'reverse-inorder':
+        return render_order_diagram(root, marks, kind);
     }
     return render_diagram(root, null, marks);
 }
@@ -4084,6 +4102,207 @@ function render_column_diagram(root, marks)
     }
     const values = columns.map(v => label_of(deepest_by_column.get(v).node));
     return `<div class="diagram diagram-columns"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${bands.join('')}${edges.join('')}${shapes.join('')}</svg><div class="diagram-note">Columns ${columns[0]} to ${columns[columns.length - 1]}, from left to right. Seen from below, each one shows its deepest node, in green: [${esc(values.join(', '))}].</div></div>`;
+}
+
+/* ---------- a binary tree drawn for its task: its nodes toned, numbered and captioned as the task sees them ---------- */
+
+/* a binary tree laid out for a task's drawing: each node a step right of the one before it in inorder, a row for each
+   depth; the items in preorder, each with its node, depth and step, and the items of its parent and children */
+function binary_tree_place(root)
+{
+    let next_x = 0;
+
+    const out = [];
+    node_place(root, 0, null);
+    return out;
+    /* a child placed is the first item after the ones placed before it */
+    function node_place(node, depth, parent) {
+        if ((node === null) || (node === undefined) || (out.length > DIAGRAM_NODES_LIMIT)) {
+            return;
+        }
+        const item = {node, depth, parent, x: 0, left: null, right: null, cx: 0, cy: 0};
+        out.push(item);
+        if (is_object(node)) {
+            const left_index = out.length;
+            node_place(node.left, depth + 1, item);
+            item.left = out[left_index] || null;
+        }
+        item.x = next_x;
+        next_x += 1;
+        if (is_object(node)) {
+            const right_index = out.length;
+            node_place(node.right, depth + 1, item);
+            item.right = out[right_index] || null;
+        }
+    }
+}
+
+/* the sizes a task's drawing keeps, its labels in a gutter on the left and a head above the tree; each item gets its
+   centre, cx and cy */
+function task_layout_from_items(items, gutter, head)
+{
+    const r = Math.max(16, ...items.map(v => 4*label_of(v.node).length + 8));
+    const step_x = Math.max(48, 2*r + 16);
+    const step_y = 58;
+    const pad = 10;
+    const left = pad + gutter;
+    const top = pad + head + r + 8;
+    const depth_max = Math.max(...items.map(v => v.depth));
+    const x_max = Math.max(...items.map(v => v.x));
+    for (const item of items) {
+        item.cx = left + (item.x + 0.5)*step_x;
+        item.cy = top + item.depth*step_y;
+    }
+    return {r, step_x, step_y, pad, left, top, depth_max, right: left + (x_max + 1)*step_x, bottom: top + depth_max*step_y + r};
+}
+
+function render_tree_limit_note(root)
+{
+    if (tree_nodes_in_order(root).length <= DIAGRAM_NODES_LIMIT) {
+        return null;
+    }
+    return `<div class="diagram"><div class="diagram-note">Over ${DIAGRAM_NODES_LIMIT} nodes: too many to draw; the args below hold them all.</div></div>`;
+}
+
+/* the nodes a walk read, by node: the number each got when first read, and whether it is the step shown */
+function walk_marks_index_by_node(root, marks)
+{
+    const out = new Map();
+    if (!marks) {
+        return out;
+    }
+    const nodes = tree_nodes_in_order(root);
+    for (let i = 0, end = nodes.length; i < end; ++i) {
+        if (marks.order_by_node[i] !== undefined) {
+            out.set(nodes[i], {order: marks.order_by_node[i], is_current: (i === marks.current)});
+        }
+    }
+    return out;
+}
+
+function render_task_edges(items)
+{
+    const lines = [];
+    for (const item of items) {
+        if (item.parent) {
+            lines.push(`<line x1="${item.parent.cx}" y1="${item.parent.cy}" x2="${item.cx}" y2="${item.cy}" stroke="var(--edge)" stroke-width="1.5"/>`);
+        }
+    }
+    return lines.join('');
+}
+
+/* a node as its task sees it: look.tone from TASK_TONES, look.badge a number or a short word on its ring, look.caption
+   a line under it; a node the walk read is lit as render_walk_node lights it, the walk's number on its ring instead */
+function render_task_node(item, r, look, walk)
+{
+    const tone = TASK_TONES[look.tone];
+    const fill = walk ? (walk.is_current ? 'var(--accent)' : 'var(--accent-soft)') : tone.fill;
+    const stroke = walk ? 'var(--accent)' : tone.stroke;
+    const ink = (walk && walk.is_current) ? 'var(--accent-ink)' : tone.ink;
+    const badge = walk ? String(walk.order) : look.badge;
+    const badge_color = walk ? 'var(--accent)' : tone.badge;
+    const parts = [`<circle cx="${item.cx}" cy="${item.cy}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${tone.width}"/><text x="${item.cx}" y="${item.cy + 4.5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="13" font-weight="600" fill="${ink}">${esc(label_of(item.node))}</text>`];
+    if (badge) {
+        const w = Math.max(17, 6.5*badge.length + 8);
+        const bx = item.cx + 0.72*r;
+        const by = item.cy - 0.72*r;
+        parts.push(`<rect x="${bx - w/2}" y="${by - 8.5}" width="${w}" height="17" rx="8.5" fill="var(--surface)" stroke="${badge_color}" stroke-width="1.2"/><text x="${bx}" y="${by + 3.5}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10" font-weight="600" fill="${badge_color}">${esc(badge)}</text>`);
+    }
+    if (look.caption) {
+        parts.push(`<text x="${item.cx}" y="${item.cy + r + 14}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" fill="${(look.tone === 'plain') ? 'var(--muted)' : tone.stroke}">${esc(look.caption)}</text>`);
+    }
+    return parts.join('');
+}
+
+function cell_width_from_value(value)
+{
+    return Math.max(30, 9*String(value).length + 14);
+}
+
+function row_width_from_values(values)
+{
+    return values.reduce((sum, v) => sum + cell_width_from_value(v) + 6, -6);
+}
+
+/* values in green cells side by side from x, the label before them in the gutter: what the task returns */
+function render_value_row(values, x, y, label)
+{
+    let cell_x = x;
+
+    const cells = [`<text x="${x - 10}" y="${y + 18.5}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--ok)">${esc(label)}</text>`];
+    for (const value of values) {
+        const w = cell_width_from_value(value);
+        cells.push(`<rect x="${cell_x}" y="${y}" width="${w}" height="28" rx="4" fill="var(--ok-soft)" stroke="var(--ok)"/><text x="${cell_x + w/2}" y="${y + 18.5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="13" font-weight="600" fill="var(--ok)">${esc(value)}</text>`);
+        cell_x += w + 6;
+    }
+    return cells.join('');
+}
+
+function render_task_diagram(width, height, svg, note)
+{
+    return `<div class="diagram diagram-columns"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${svg}</svg><div class="diagram-note">${esc(note)}</div></div>`;
+}
+
+/* a binary tree numbered in the order a traversal takes its nodes: preorder a node before its subtrees, inorder between
+   them, postorder after them, reverse inorder between them from the right; under the tree, the values in that order,
+   the result */
+function render_order_diagram(root, marks, kind)
+{
+    const limit_note = render_tree_limit_note(root);
+    if (limit_note !== null) {
+        return limit_note;
+    }
+    const items = binary_tree_place(root);
+    if (!items.length) {
+        return '';
+    }
+    const ordered = [];
+    item_take(items[0]);
+    const values = ordered.map(v => label_of(v.node));
+    const walk_by_node = walk_marks_index_by_node(root, marks);
+    const layout = task_layout_from_items(items, 64, 0);
+    const row_y = layout.bottom + 26;
+    const width = Math.max(layout.right, layout.left + row_width_from_values(values)) + layout.pad;
+    const height = row_y + 28 + layout.pad;
+    const shapes = [];
+    for (let i = 0, end = ordered.length; i < end; ++i) {
+        shapes.push(render_task_node(ordered[i], layout.r, {tone: 'plain', badge: String(i + 1), caption: ''}, walk_by_node.get(ordered[i].node)));
+    }
+    const note_by_kind = {
+        preorder: 'Each node is numbered as preorder takes it: the node first, then its whole left subtree, then its right one.',
+        inorder: 'Each node is numbered as inorder takes it: after its whole left subtree and before its right one, so the numbers run from left to right.',
+        postorder: 'Each node is numbered as postorder takes it: after its whole left subtree and its right one, so the root comes last.',
+        'reverse-inorder': 'Each node is numbered as reverse inorder takes it: after its whole right subtree and before its left one, so the numbers run from right to left.',
+    };
+    const svg = `${render_task_edges(items)}${shapes.join('')}${render_value_row(values, layout.left, row_y, 'result')}`;
+    return render_task_diagram(width, height, svg, `${note_by_kind[kind]} The result, in green: [${values.join(', ')}].`);
+    function item_take(item) {
+        if (item === null) {
+            return;
+        }
+        switch (kind) {
+        case 'preorder':
+            ordered.push(item);
+            item_take(item.left);
+            item_take(item.right);
+            break;
+        case 'inorder':
+            item_take(item.left);
+            ordered.push(item);
+            item_take(item.right);
+            break;
+        case 'postorder':
+            item_take(item.left);
+            item_take(item.right);
+            ordered.push(item);
+            break;
+        case 'reverse-inorder':
+            item_take(item.right);
+            ordered.push(item);
+            item_take(item.left);
+            break;
+        }
+    }
 }
 
 /* a binary node shows both branches when it has one: the empty side is a dot; a value typed where a node goes is a leaf */

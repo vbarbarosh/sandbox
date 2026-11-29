@@ -40,7 +40,9 @@ same way, with no bands: each node a step right of the one before it, so
 the nodes read from left to right give the inorder, the result in green
 in a row under the tree, and the threads
 the walk sets for a while dashed in orange, from the last node of each
-left subtree up to the node above it. **Tests** previews
+left subtree up to the node above it. Preorder, inorder, postorder and
+reverse inorder draw theirs the same way, each node numbered as the
+traversal takes it, the result in green under the tree. **Tests** previews
 one test: the examples, the first three tests, then the others, each a
 numbered chip in the colour of its result; the one picked shows the value
 expected beside the one returned, then the tree it starts from.

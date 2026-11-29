@@ -20,8 +20,9 @@
    `diagram: "columns"` draws the topic's binary trees, of `input.example` and of each test, on their columns, a left
    child one column left of its parent and a right child one right, the deepest node of each column marked.
    `diagram: "threads"` draws them for inorder, each node a step right of the one before it so that they read from left
-   to right in inorder, the threads of Morris traversal dashed, the values in that order under the tree. The other topics draw
-   them as tidy trees.
+   to right in inorder, the threads of Morris traversal dashed, the values in that order under the tree.
+   `diagram: "preorder"`, "inorder", "postorder" or "reverse-inorder" draws them the same way, each node numbered as
+   that traversal takes it, the values in that order under the tree. The other topics draw them as tidy trees.
    A string in `input.example` is shown as it is written: a string param carries its own quotes there. */
 const PRACTICE_GROUPS = ['Fundamentals', 'Walks', 'Search', 'Transformations', 'Editing in place', 'Tree and flat data', 'Parent links', 'Binary trees', 'Binary traversal', 'File systems', 'AVL trees', 'Red-black trees', 'B-trees', 'Arrays', 'MongoDB'];
 
@@ -4193,12 +4194,16 @@ function tree_diameter_height($current, &$diameter)
         fn: 'binary_tree_traverse_inorder',
         params: ['root'],
         signature: 'function binary_tree_traverse_inorder(root)',
-        brief: 'Return the values in inorder. Visit the left subtree, the current node, then the right subtree.',
-        rules: ['Keep repeated values. The input can be any binary tree. Return an empty array for a null root.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree’s values in inorder: each node after its whole left subtree and before its right one.',
+        rules: [
+            'In the example the order is [3, 7, 6, 4, 9, 1], each node numbered in the drawing as it is taken: the root 4 comes fourth, after 3, 7 and 6, its whole left subtree.',
+            'Keep repeated values. The input can be any binary tree, not only a search tree, so the result need not be sorted. Return an empty array for a null root.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 4, left: {value: 7, left: {value: 3, left: null, right: null}, right: {value: 6, left: null, right: null}}, right: {value: 1, left: {value: 9, left: null, right: null}, right: null}}}},
+        diagram: 'inorder',
         explanation: {
             approach: 'Inorder visits the whole left subtree, then the node, then the whole right subtree, written LNR. As a recursive function that is three lines: visit `left`, push `node.value`, visit `right`, with `null` as the case that does nothing.\n\nIts fame comes from search trees: there everything in a node’s left subtree is smaller and everything in its right subtree larger, so inorder lists the values in ascending order. That is a property of search trees, not of inorder. The input here can be any binary tree, and then the output simply follows the shape.\n\nThe helper appends to one shared `out` array. Without recursion, a stack gives the same order: go left pushing nodes, pop one and emit it, then go to its right.',
-            example: 'The root 5 has no left child and a right child 8. visit(5) first visits its left, `null`, which does nothing, then pushes 5, then visits 8: 8’s left is `null`, 8 is pushed, and 8’s right is `null`. The result is [5, 8].',
+            example: 'visit(4) first visits its left subtree, 7. visit(7) visits its left, 3, a leaf: 3 is pushed first. Back at 7, 7 is pushed, then its right, 6, a leaf. The whole left subtree of 4 is done, so 4 is pushed fourth. Then its right, 1: visit(1) visits its left, 9, which is pushed, then pushes 1, and its right is `null`. The result is [3, 7, 6, 4, 9, 1]: drawn with each node a step right of the one before it, the numbers run from left to right.',
             cost: 'Time O(n): each node is visited once. Memory O(n) for the output and O(h) for the calls on the stack, 20 deep on “Leaning left, twenty deep”.',
             pitfalls: [
                 'Sorting the values instead of walking the tree is right only for search trees: “Inorder need not be sorted” expects [9, 0, 6, 4].',
@@ -4248,6 +4253,7 @@ function binary_tree_traverse_inorder_visit($current, &$values)
     binary_tree_traverse_inorder_visit($current->right, $values);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 4, left: {value: 7, left: {value: 3, left: null, right: null}, right: {value: 6, left: null, right: null}}, right: {value: 1, left: {value: 9, left: null, right: null}, right: null}}]},
             {label: 'Inorder of a search tree', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Inorder need not be sorted', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Missing right branch', args: [{value: 2, left: {value: 1, left: null, right: null}, right: null}]},
@@ -4266,12 +4272,16 @@ function binary_tree_traverse_inorder_visit($current, &$values)
         fn: 'binary_tree_traverse_preorder',
         params: ['root'],
         signature: 'function binary_tree_traverse_preorder(root)',
-        brief: 'Return the values in root, left, right order.',
-        rules: ['Visit the whole left subtree before the right one. Keep duplicate values. A missing root returns [].'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree’s values in preorder: each node before its whole left subtree, and that subtree before the right one.',
+        rules: [
+            'In the example the order is [6, 2, 8, 5, 3, 9, 4], each node numbered in the drawing as it is taken: 9, the root’s right child, waits until the whole left subtree, 2, 8, 5 and 3, is done.',
+            'Keep duplicate values. A missing root returns [].',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 6, left: {value: 2, left: {value: 8, left: null, right: null}, right: {value: 5, left: null, right: {value: 3, left: null, right: null}}}, right: {value: 9, left: {value: 4, left: null, right: null}, right: null}}}},
+        diagram: 'preorder',
         explanation: {
             approach: 'Preorder emits a node before anything below it: the node, then its whole left subtree, then its whole right subtree, written NLR. It is the order in which a depth-first walk first reaches each node, and the one used to copy or print a tree from the top down, since every parent comes before its children.\n\nRecursively: if the node is `null`, return; push `node.value`; visit `left`; visit `right`. The right subtree waits until the whole left subtree is done, and the call stack does that waiting.\n\nIteratively, an explicit stack does the same: pop a node, emit it, then push its right child and then its left child, so that the left one is popped first.',
-            example: 'The root 5 has no left child and a right child 8. visit(5) pushes 5, visits its left, `null`, which returns at once, and then visits 8, which pushes 8 and has two `null` children. The result is [5, 8]. Inorder gives the same here only because 5 has no left subtree: for 2 with children 1 and 3, preorder is [2, 1, 3] and inorder [1, 2, 3].',
+            example: 'visit(6) pushes 6 first, then visits its left subtree. visit(2) pushes 2 and goes left to 8, a leaf: 8 is pushed. Then 2’s right, 5: 5 is pushed, its left is `null`, and its right, 3, is pushed. The whole left subtree of 6 is done, so the walk goes right: 9 is pushed, then its left, 4. The result is [6, 2, 8, 5, 3, 9, 4]. A breadth-first walk would take 9 right after 2; preorder takes it only after 3, the last node of the left subtree.',
             cost: 'Time O(n): each node is visited once. Memory O(n) for the output and O(h) for the calls on the stack.',
             pitfalls: [
                 'In the stack version, pushing the left child before the right one pops the right subtree first.',
@@ -4321,6 +4331,7 @@ function binary_tree_traverse_preorder_visit($current, &$values)
     binary_tree_traverse_preorder_visit($current->right, $values);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 6, left: {value: 2, left: {value: 8, left: null, right: null}, right: {value: 5, left: null, right: {value: 3, left: null, right: null}}}, right: {value: 9, left: {value: 4, left: null, right: null}, right: null}}]},
             {label: 'Uneven search tree', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Right-only root', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Repeated values', args: [{value: 2, left: {value: 2, left: null, right: null}, right: {value: 2, left: null, right: null}}]},
@@ -4337,15 +4348,19 @@ function binary_tree_traverse_preorder_visit($current, &$values)
         fn: 'binary_tree_traverse_postorder',
         params: ['root'],
         signature: 'function binary_tree_traverse_postorder(root)',
-        brief: 'Return the values in left, right, root order.',
-        rules: ['Complete both subtrees before emitting the parent. Keep duplicates and return [] for an empty tree.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree’s values in postorder: each node after its whole left subtree and then its right one, so the root comes last.',
+        rules: [
+            'In the example the order is [2, 8, 9, 1, 6, 3, 5], each node numbered in the drawing as it is taken: 8 waits for its child 2, 3 for 9, 1 and 6, and the root 5 for all of them.',
+            'Keep duplicates and return [] for an empty tree.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: {value: 8, left: null, right: {value: 2, left: null, right: null}}, right: {value: 3, left: {value: 9, left: null, right: null}, right: {value: 6, left: {value: 1, left: null, right: null}, right: null}}}}},
+        diagram: 'postorder',
         explanation: {
             approach: 'Postorder emits a node after both of its subtrees: left subtree, right subtree, node, written LRN. Every node comes after all its descendants, so the root is last. It is the order for work where a parent needs its children done first: freeing a tree, computing heights or sizes, evaluating an expression tree.\n\nRecursively it is preorder with the push moved to the end: visit `left`, visit `right`, then push `node.value`.\n\nIteratively it is the hardest of the three orders, because a node has to wait until both subtrees are done. A common trick: walk node, right, left with a stack, like preorder with the sides swapped, and reverse the result, since the reverse of node, right, left is left, right, node.',
-            example: 'The root 5 has no left child and a right child 8. visit(5) visits its left, `null`, then its right: visit(8) visits two `null` children and pushes 8. Back at 5 both sides are done, so 5 is pushed. The result is [8, 5]: the root last.',
+            example: 'visit(5) goes to its left, 8. 8 has no left child, and its right, 2, is a leaf: 2 is pushed first. Both sides of 8 are done, so 8 is pushed. Back at 5, the right subtree, 3: its left, 9, is pushed; its right, 6, first visits its left, 1, which is pushed, and then 6 is pushed. Both sides of 3 are done, so 3 is pushed, and at last the root 5. The result is [2, 8, 9, 1, 6, 3, 5]: the root last.',
             cost: 'Time O(n): each node is visited once. Memory O(n) for the output and O(h) for the calls on the stack.',
             pitfalls: [
-                'Pushing the value before the two calls gives preorder: [5, 8] instead of [8, 5].',
+                'Pushing the value before the two calls gives preorder: [5, 8, 2, 3, 9, 6, 1] instead of [2, 8, 9, 1, 6, 3, 5].',
                 'Swapping the two calls gives right, left, node: on “Uneven search tree” the right subtree’s 13, 14, 10 would come out before the left subtree’s values.',
             ],
         },
@@ -4391,6 +4406,7 @@ function binary_tree_traverse_postorder_visit($current, &$values)
     $values[] = $current->value;
 }`,
         cases: [
+            {label: 'The example', args: [{value: 5, left: {value: 8, left: null, right: {value: 2, left: null, right: null}}, right: {value: 3, left: {value: 9, left: null, right: null}, right: {value: 6, left: {value: 1, left: null, right: null}, right: null}}}]},
             {label: 'Uneven search tree', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Right-only root', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Repeated values', args: [{value: 2, left: {value: 2, left: null, right: null}, right: {value: 2, left: null, right: null}}]},
@@ -4490,12 +4506,16 @@ function binary_tree_traverse_level_order($root)
         fn: 'binary_tree_traverse_reverse_inorder',
         params: ['root'],
         signature: 'function binary_tree_traverse_reverse_inorder(root)',
-        brief: 'Visit the right subtree, then the node, then the left subtree.',
-        rules: ['Keep repeated values and return [] for an empty tree.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree’s values in reverse inorder: each node after its whole right subtree and before its left one, the tree read from right to left.',
+        rules: [
+            'In the example the order is [7, 2, 3, 8, 6, 1], each node numbered in the drawing as it is taken: the numbers run from right to left, the inorder [1, 6, 8, 3, 2, 7] backwards.',
+            'Keep repeated values and return [] for an empty tree.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 3, left: {value: 6, left: {value: 1, left: null, right: null}, right: {value: 8, left: null, right: null}}, right: {value: 2, left: null, right: {value: 7, left: null, right: null}}}}},
+        diagram: 'reverse-inorder',
         explanation: {
             approach: 'Reverse inorder is inorder with the two sides swapped: right subtree, node, left subtree, written RNL. The walk is the mirror image of inorder, so its output is exactly the inorder output backwards.\n\nIn a search tree inorder is ascending, so reverse inorder is descending, largest value first. That is how you list the k largest values or walk a search tree from the top without sorting. For a tree that is not a search tree, the output just follows the shape.\n\nThe code is inorder with the two recursive calls swapped: visit `right`, push `node.value`, visit `left`.',
-            example: 'The root 5 has no left child and a right child 8. visit(5) first visits its right, 8: 8’s right is `null`, 8 is pushed, 8’s left is `null`. Back at 5, 5 is pushed, then its left, `null`, is visited. The result is [8, 5], the inorder [5, 8] reversed.',
+            example: 'visit(3) first visits its right subtree, 2. visit(2) visits its right, 7, a leaf: 7 is pushed first. Back at 2, 2 is pushed, and its left is `null`. The right subtree of 3 is done, so 3 is pushed third. Then its left, 6: visit(6) visits its right, 8, which is pushed, then pushes 6, then visits its left, 1, which is pushed last. The result is [7, 2, 3, 8, 6, 1], the inorder [1, 6, 8, 3, 2, 7] reversed.',
             cost: 'Time O(n): each node is visited once. Memory O(n) for the output and O(h) for the calls on the stack.',
             pitfalls: [
                 'Sorting the values in descending order matches only for search trees: “Shape matters in a general tree” expects [4, 6, 0, 9].',
@@ -4544,6 +4564,7 @@ function binary_tree_traverse_reverse_inorder_visit($current, &$values)
     binary_tree_traverse_reverse_inorder_visit($current->left, $values);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 3, left: {value: 6, left: {value: 1, left: null, right: null}, right: {value: 8, left: null, right: null}}, right: {value: 2, left: null, right: {value: 7, left: null, right: null}}}]},
             {label: 'Search tree gives descending keys', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Shape matters in a general tree', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Duplicate values', args: [{value: 1, left: {value: 1, left: null, right: null}, right: {value: 1, left: null, right: null}}]},
