@@ -3876,9 +3876,9 @@ function render_diagram(root, highlight_uid, marks)
     }
 }
 
-/* a tree of the active topic, its example's or a test's: a topic on columns draws one binary tree on them, a topic on
-   threads for its inorder, a traversal numbered in its order, the walk of the code too; every other tree is drawn as a
-   tidy tree */
+/* a tree of the active topic, its example's or a test's: a topic with a drawing of its own, its `diagram`, draws one
+   binary tree as its task sees it (on columns, with threads, numbered in a traversal's order, on its levels…), the walk
+   of the code too; every other tree is drawn as a tidy tree */
 function render_topic_tree(root, marks)
 {
     if (Array.isArray(root)) {
@@ -3887,7 +3887,9 @@ function render_topic_tree(root, marks)
     const kind = topic_find_active().diagram;
     switch (kind) {
     case 'columns':
-        return render_column_diagram(root, marks);
+    case 'top-view':
+    case 'vertical':
+        return render_column_diagram(root, marks, kind);
     case 'threads':
         return render_thread_diagram(root, marks);
     case 'preorder':
@@ -3895,6 +3897,25 @@ function render_topic_tree(root, marks)
     case 'postorder':
     case 'reverse-inorder':
         return render_order_diagram(root, marks, kind);
+    case 'level-order':
+    case 'zigzag':
+    case 'left-view':
+    case 'right-view':
+        return render_level_diagram(root, marks, kind);
+    case 'diagonals':
+        return render_diagonal_diagram(root, marks);
+    case 'invert':
+    case 'rotate-left':
+    case 'rotate-right':
+    case 'rebalance':
+        return render_change_diagram(root, marks, kind);
+    case 'heights':
+    case 'mirror':
+    case 'ranges':
+    case 'diameter':
+        return render_check_diagram(root, marks, kind);
+    case 'boundary':
+        return render_boundary_diagram(root, marks);
     }
     return render_diagram(root, null, marks);
 }
@@ -3997,9 +4018,11 @@ function render_thread_diagram(root, marks)
 }
 
 /* a binary tree on its columns: the root in column 0, a left child one column left of its parent, a right child one
-   right; the deepest node of each column, the last one breadth-first, is marked, and its value stands under the column.
+   right. Bottom view ("columns") marks the deepest node of each column, the last one breadth-first, its value under the
+   column; top view the shallowest, the first one, its value above the column; vertical order marks none and lists each
+   column's nodes under it, breadth-first.
    marks, when given, are a walk's, as render_diagram takes them: each node by its place in preorder */
-function render_column_diagram(root, marks)
+function render_column_diagram(root, marks, kind)
 {
     let i = 0;
 
@@ -4023,30 +4046,44 @@ function render_column_diagram(root, marks)
         return `<div class="diagram"><div class="diagram-note">Over ${DIAGRAM_NODES_LIMIT} nodes: too many to draw; the args below hold them all.</div></div>`;
     }
 
-    const deepest_by_column = new Map();
+    const seen_by_column = new Map();
+    const items_by_column = new Map();
     const items_by_cell = new Map();
     for (const item of placed) {
         const cell = `${item.column} ${item.depth}`;
-        deepest_by_column.set(item.column, item);
+        if ((kind === 'columns') || !seen_by_column.has(item.column)) {
+            seen_by_column.set(item.column, item);
+        }
+        if (!items_by_column.has(item.column)) {
+            items_by_column.set(item.column, []);
+        }
+        items_by_column.get(item.column).push(item);
         if (!items_by_cell.has(cell)) {
             items_by_cell.set(cell, []);
         }
         items_by_cell.get(cell).push(item);
     }
 
-    const columns = [...deepest_by_column.keys()].sort((a, b) => a - b);
+    const columns = [...items_by_column.keys()].sort((a, b) => a - b);
     const cells = [...items_by_cell.values()];
+    const list_max = Math.max(...[...items_by_column.values()].map(v => v.length));
     const node_r = Math.max(16, ...placed.map(v => 4*label_of(v.node).length + 8));
     const step_x = Math.max(64, Math.max(...cells.map(v => v.length))*(2*node_r + 6) + 14);
     const step_y = 58;
     const pad = 10;
     const gutter = 96;
-    const head = 28;
+    const head = (kind === 'top-view') ? 62 : 28;
     const depth_max = Math.max(...placed.map(v => v.depth));
     const top_y = pad + head + node_r;
+    const above_y = pad + 47;
     const foot_y = top_y + depth_max*step_y + node_r + 40;
     const width = gutter + columns.length*step_x + 2*pad;
-    const height = foot_y + 14 + pad;
+    const height_by_kind = {
+        columns: foot_y + 14 + pad,
+        'top-view': foot_y - 26 + pad,
+        vertical: foot_y + (list_max - 1)*22 + 14 + pad,
+    };
+    const height = height_by_kind[kind];
     const x_by_item = new Map();
     for (const cell of cells) {
         for (let k = 0, end = cell.length; k < end; ++k) {
@@ -4060,48 +4097,72 @@ function render_column_diagram(root, marks)
     const shapes = [];
     const index_by_node = new Map(tree_nodes_in_order(root).map((v, i) => [v, i]));
     const label_x = pad + gutter - 10;
+    const side_label_by_kind = {
+        columns: {y: foot_y + 4, text: 'seen from below'},
+        'top-view': {y: above_y + 4, text: 'seen from above'},
+        vertical: {y: foot_y + 4, text: 'top to bottom'},
+    };
+    const side_label = side_label_by_kind[kind];
     bands.push(`<text x="${label_x}" y="${pad + 17}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="var(--muted)">column</text>`);
     for (let depth = 0; depth <= depth_max; ++depth) {
         bands.push(`<text x="${label_x}" y="${top_y + 4 + depth*step_y}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="var(--muted)">depth ${depth}</text>`);
     }
-    bands.push(`<text x="${label_x}" y="${foot_y + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--ok)">seen from below</text>`);
+    bands.push(`<text x="${label_x}" y="${side_label.y}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--ok)">${side_label.text}</text>`);
     for (const column of columns) {
         const left = pad + gutter + (column - columns[0])*step_x;
-        const deepest = deepest_by_column.get(column);
         bands.push(`<rect x="${left + 3}" y="${pad}" width="${step_x - 6}" height="${height - 2*pad}" rx="6" fill="var(--node)" fill-opacity="0.5" stroke="var(--line)"/>`);
         bands.push(`<text x="${left + step_x/2}" y="${pad + 17}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="12" fill="var(--muted)">${column}</text>`);
-        shapes.push(`<text x="${left + step_x/2}" y="${foot_y + 5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="14" font-weight="600" fill="var(--ok)">${esc(label_of(deepest.node))}</text>`);
+        if (kind === 'vertical') {
+            const list = items_by_column.get(column);
+            for (let k = 0, end = list.length; k < end; ++k) {
+                shapes.push(`<text x="${left + step_x/2}" y="${foot_y + 5 + k*22}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="14" font-weight="600" fill="var(--ok)">${esc(label_of(list[k].node))}</text>`);
+            }
+            continue;
+        }
+        const seen = seen_by_column.get(column);
+        shapes.push(`<text x="${left + step_x/2}" y="${(kind === 'top-view') ? above_y + 5 : foot_y + 5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="14" font-weight="600" fill="var(--ok)">${esc(label_of(seen.node))}</text>`);
     }
     for (const item of placed) {
         const x = x_by_item.get(item);
         const y = top_y + item.depth*step_y;
-        const is_deepest = (deepest_by_column.get(item.column) === item);
+        const is_seen = (kind !== 'vertical') && (seen_by_column.get(item.column) === item);
+        const center = pad + gutter + (item.column - columns[0] + 0.5)*step_x;
         if (item.parent) {
             const px = x_by_item.get(item.parent);
             const py = top_y + item.parent.depth*step_y;
             edges.push(`<line x1="${px}" y1="${py}" x2="${x}" y2="${y}" stroke="var(--edge)" stroke-width="1.5"/>`);
         }
-        if (is_deepest) {
-            const center = pad + gutter + (item.column - columns[0] + 0.5)*step_x;
+        if (is_seen && (kind === 'columns')) {
             edges.push(`<line x1="${center}" y1="${foot_y - 12}" x2="${x}" y2="${y + node_r + 6}" stroke="var(--ok)" stroke-width="1.5" stroke-dasharray="3 3"/>`);
             edges.push(`<path d="M ${x - 5} ${y + node_r + 9} L ${x} ${y + node_r + 2} L ${x + 5} ${y + node_r + 9} Z" fill="var(--ok)"/>`);
+        }
+        if (is_seen && (kind === 'top-view')) {
+            edges.push(`<line x1="${center}" y1="${above_y + 10}" x2="${x}" y2="${y - node_r - 6}" stroke="var(--ok)" stroke-width="1.5" stroke-dasharray="3 3"/>`);
+            edges.push(`<path d="M ${x - 5} ${y - node_r - 9} L ${x} ${y - node_r - 2} L ${x + 5} ${y - node_r - 9} Z" fill="var(--ok)"/>`);
         }
         /* a node the walk read is lit as render_walk_node lights it, its number on its ring */
         const index = (marks && is_object(item.node)) ? index_by_node.get(item.node) : undefined;
         const order = (index === undefined) ? undefined : marks.order_by_node[index];
         const is_current = (index !== undefined) && (index === marks.current);
-        const fill = is_current ? 'var(--accent)' : ((order !== undefined) ? 'var(--accent-soft)' : (is_deepest ? 'var(--ok-soft)' : 'var(--node)'));
-        const stroke = (order !== undefined) ? 'var(--accent)' : (is_deepest ? 'var(--ok)' : 'var(--line-strong)');
+        const fill = is_current ? 'var(--accent)' : ((order !== undefined) ? 'var(--accent-soft)' : (is_seen ? 'var(--ok-soft)' : 'var(--node)'));
+        const stroke = (order !== undefined) ? 'var(--accent)' : (is_seen ? 'var(--ok)' : 'var(--line-strong)');
         const ink = is_current ? 'var(--accent-ink)' : 'var(--ink)';
-        shapes.push(`<circle cx="${x}" cy="${y}" r="${node_r}" fill="${fill}" stroke="${stroke}" stroke-width="${(is_current || is_deepest) ? 2 : 1.5}"/><text x="${x}" y="${y + 4.5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="13" font-weight="600" fill="${ink}">${esc(label_of(item.node))}</text>`);
+        shapes.push(`<circle cx="${x}" cy="${y}" r="${node_r}" fill="${fill}" stroke="${stroke}" stroke-width="${(is_current || is_seen) ? 2 : 1.5}"/><text x="${x}" y="${y + 4.5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="13" font-weight="600" fill="${ink}">${esc(label_of(item.node))}</text>`);
         if (order !== undefined) {
             const bx = x + 0.72*node_r;
             const by = y - 0.72*node_r;
             shapes.push(`<circle cx="${bx}" cy="${by}" r="8.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.2"/><text x="${bx}" y="${by + 3.5}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10" font-weight="600" fill="var(--accent)">${order}</text>`);
         }
     }
-    const values = columns.map(v => label_of(deepest_by_column.get(v).node));
-    return `<div class="diagram diagram-columns"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${bands.join('')}${edges.join('')}${shapes.join('')}</svg><div class="diagram-note">Columns ${columns[0]} to ${columns[columns.length - 1]}, from left to right. Seen from below, each one shows its deepest node, in green: [${esc(values.join(', '))}].</div></div>`;
+    const range = `Columns ${columns[0]} to ${columns[columns.length - 1]}, from left to right.`;
+    const lists = columns.map(v => `[${items_by_column.get(v).map(vv => label_of(vv.node)).join(', ')}]`);
+    const values = columns.map(v => label_of(seen_by_column.get(v).node));
+    const note_by_kind = {
+        columns: `${range} Seen from below, each one shows its deepest node, in green: [${values.join(', ')}].`,
+        'top-view': `${range} Seen from above, each one shows its shallowest node, in green: [${values.join(', ')}]; the nodes under it are hidden.`,
+        vertical: `${range} Under each column, its nodes from the top down, those of one depth from left to right. The result, one list per column, in green: [${lists.join(', ')}].`,
+    };
+    return `<div class="diagram diagram-columns"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${bands.join('')}${edges.join('')}${shapes.join('')}</svg><div class="diagram-note">${esc(note_by_kind[kind])}</div></div>`;
 }
 
 /* ---------- a binary tree drawn for its task: its nodes toned, numbered and captioned as the task sees them ---------- */
@@ -4208,8 +4269,10 @@ function render_task_node(item, r, look, walk)
         const by = item.cy - 0.72*r;
         parts.push(`<rect x="${bx - w/2}" y="${by - 8.5}" width="${w}" height="17" rx="8.5" fill="var(--surface)" stroke="${badge_color}" stroke-width="1.2"/><text x="${bx}" y="${by + 3.5}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10" font-weight="600" fill="${badge_color}">${esc(badge)}</text>`);
     }
+    /* a caption stands on a patch of the background, so that an edge running under it does not cross its letters */
     if (look.caption) {
-        parts.push(`<text x="${item.cx}" y="${item.cy + r + 14}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" fill="${(look.tone === 'plain') ? 'var(--muted)' : tone.stroke}">${esc(look.caption)}</text>`);
+        const w = 6.8*look.caption.length + 8;
+        parts.push(`<rect x="${item.cx - w/2}" y="${item.cy + r + 3}" width="${w}" height="15" rx="3" fill="var(--surface-2)" fill-opacity="0.9"/><text x="${item.cx}" y="${item.cy + r + 14}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" fill="${(look.tone === 'plain') ? 'var(--muted)' : tone.stroke}">${esc(look.caption)}</text>`);
     }
     return parts.join('');
 }
@@ -4303,6 +4366,635 @@ function render_order_diagram(root, marks, kind)
             break;
         }
     }
+}
+
+/* a binary tree on its levels, a band for each depth: level order numbers the nodes level by level, each from left to
+   right, its result in a row under the tree; zigzag turns the direction at every level, an arrow beside each band and
+   the level's values after it; the left or right view lights the first node of each level seen from that side, the
+   eye on it, its result in a row under the tree */
+function render_level_diagram(root, marks, kind)
+{
+    let number = 0;
+    let side_width = 0;
+
+    const limit_note = render_tree_limit_note(root);
+    if (limit_note !== null) {
+        return limit_note;
+    }
+    const items = binary_tree_place(root);
+    if (!items.length) {
+        return '';
+    }
+    const is_view = (kind === 'left-view') || (kind === 'right-view');
+    const is_left = (kind === 'left-view');
+    const layout = task_layout_from_items(items, 64, is_view ? 26 : 0);
+    const rows = [];
+    for (const item of items) {
+        if (!rows[item.depth]) {
+            rows[item.depth] = [];
+        }
+        rows[item.depth].push(item);
+    }
+    for (const row of rows) {
+        row.sort((a, b) => a.x - b.x);
+    }
+
+    const band_left = layout.left - 6;
+    const band_right = layout.right + 6;
+    const look_by_item = new Map(items.map(v => [v, {tone: 'plain', badge: '', caption: ''}]));
+    const back = [];
+    const over = [];
+    const values = [];
+    const lists = [];
+    for (let depth = 0, end = rows.length; depth < end; ++depth) {
+        const row = rows[depth];
+        const y = layout.top + depth*layout.step_y;
+        const is_backward = (kind === 'zigzag') && (depth % 2 === 1);
+        back.push(`<rect x="${band_left}" y="${y - layout.r - 6}" width="${band_right - band_left}" height="${2*layout.r + 12}" rx="8" fill="var(--node)" fill-opacity="0.5" stroke="var(--line)"/><text x="${layout.left - 16}" y="${y + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="var(--muted)">level ${depth}</text>`);
+        if (is_view) {
+            const seen = is_left ? row[0] : row[row.length - 1];
+            const from_x = is_left ? band_left : band_right;
+            const to_x = is_left ? (seen.cx - layout.r - 3) : (seen.cx + layout.r + 3);
+            const tip = is_left ? -7 : 7;
+            look_by_item.get(seen).tone = 'ok';
+            back.push(`<line x1="${from_x}" y1="${y}" x2="${to_x - tip}" y2="${y}" stroke="var(--ok)" stroke-width="1.5" stroke-dasharray="4 4"/><path d="M ${to_x - tip} ${y - 5} L ${to_x} ${y} L ${to_x - tip} ${y + 5} Z" fill="var(--ok)"/>`);
+            values.push(label_of(seen.node));
+            continue;
+        }
+        const read = is_backward ? [...row].reverse() : row;
+        for (const item of read) {
+            number += 1;
+            look_by_item.get(item).badge = String(number);
+            values.push(label_of(item.node));
+        }
+        over.push(render_level_arrow(band_right + 10, y, is_backward));
+        if (kind === 'zigzag') {
+            const list = read.map(v => label_of(v.node));
+            lists.push(`[${list.join(', ')}]`);
+            over.push(render_value_row(list, band_right + 56, y - 14, ''));
+            side_width = Math.max(side_width, 56 + row_width_from_values(list));
+        }
+    }
+    if (is_view) {
+        const eye_x = is_left ? band_left : band_right;
+        over.push(`${render_eye(eye_x, layout.pad + 12)}<text x="${is_left ? eye_x + 20 : eye_x - 20}" y="${layout.pad + 16}" text-anchor="${is_left ? 'start' : 'end'}" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--ok)">seen from the ${is_left ? 'left' : 'right'}</text>`);
+    }
+
+    const walk_by_node = walk_marks_index_by_node(root, marks);
+    const shapes = items.map(v => render_task_node(v, layout.r, look_by_item.get(v), walk_by_node.get(v.node)));
+    const tree = `${back.join('')}${render_task_edges(items)}${shapes.join('')}${over.join('')}`;
+    if (kind === 'zigzag') {
+        const note = `Each level is read in turn, from left to right at the root and then the other way at every next level, as the arrows go; each node is numbered as it is read. The result, one list per level, in green: [${lists.join(', ')}].`;
+        return render_task_diagram(band_right + side_width + layout.pad, layout.bottom + 6 + layout.pad, tree, note);
+    }
+    const row_y = layout.bottom + 26;
+    const width = Math.max(band_right + (is_view ? 0 : 46), layout.left + row_width_from_values(values)) + layout.pad;
+    const note_by_kind = {
+        'level-order': 'Each level is read in turn, from the root down, each from left to right as the arrows go; each node is numbered as it is read.',
+        'left-view': 'Seen from the left, each level shows its first node, lit in green: it can be in the right subtree where the left one is shallower.',
+        'right-view': 'Seen from the right, each level shows its last node, lit in green: it can be in the left subtree where the right one is shallower.',
+    };
+    const svg = `${tree}${render_value_row(values, layout.left, row_y, 'result')}`;
+    return render_task_diagram(width, row_y + 28 + layout.pad, svg, `${note_by_kind[kind]} The result, in green: [${values.join(', ')}].`);
+}
+
+/* a binary tree on its diagonals: a node one column right and one row down of its parent's place for a right child,
+   one column left for a left one, so a chain of right children is a straight slanted line; the nodes with as many left
+   steps on their path share a diagonal and its colour, a band along each right edge within it, and each diagonal's
+   values in a row under the tree */
+function render_diagonal_diagram(root, marks)
+{
+    let i = 0;
+    let rows_width = 0;
+
+    const limit_note = render_tree_limit_note(root);
+    if (limit_note !== null) {
+        return limit_note;
+    }
+    const items = [];
+    const queue = [{node: root, column: 0, depth: 0, diagonal: 0, parent: null, cx: 0, cy: 0}];
+    while (i < queue.length) {
+        const item = queue[i++];
+        if ((item.node === null) || (item.node === undefined)) {
+            continue;
+        }
+        items.push(item);
+        if (is_object(item.node)) {
+            queue.push({node: item.node.left, column: item.column - 1, depth: item.depth + 1, diagonal: item.diagonal + 1, parent: item, cx: 0, cy: 0});
+            queue.push({node: item.node.right, column: item.column + 1, depth: item.depth + 1, diagonal: item.diagonal, parent: item, cx: 0, cy: 0});
+        }
+    }
+    if (!items.length) {
+        return '';
+    }
+
+    const r = Math.max(16, ...items.map(v => 4*label_of(v.node).length + 8));
+    const step = Math.max(58, 2*r + 18);
+    const pad = 10;
+    const left = pad + 88;
+    const top = pad + r + 8;
+    const column_min = Math.min(...items.map(v => v.column));
+    const column_max = Math.max(...items.map(v => v.column));
+    const items_by_cell = new Map();
+    const items_by_diagonal = [];
+    for (const item of items) {
+        const cell = `${item.column} ${item.depth}`;
+        if (!items_by_cell.has(cell)) {
+            items_by_cell.set(cell, []);
+        }
+        items_by_cell.get(cell).push(item);
+        if (!items_by_diagonal[item.diagonal]) {
+            items_by_diagonal[item.diagonal] = [];
+        }
+        items_by_diagonal[item.diagonal].push(item);
+    }
+    for (const cell of items_by_cell.values()) {
+        for (let k = 0, end = cell.length; k < end; ++k) {
+            cell[k].cx = left + (cell[k].column - column_min + 0.5)*step + (k - (end - 1)/2)*(2*r + 6);
+            cell[k].cy = top + cell[k].depth*step;
+        }
+    }
+
+    const colors = ['var(--accent)', 'var(--warn)', 'var(--ok)', 'var(--bad)'];
+    const bottom = top + Math.max(...items.map(v => v.depth))*step + r;
+    const bands = [];
+    const rows = [];
+    for (let d = 0, end = items_by_diagonal.length; d < end; ++d) {
+        const line = items_by_diagonal[d];
+        const color = colors[d % colors.length];
+        const values = line.map(v => label_of(v.node));
+        const row_y = bottom + 22 + d*36;
+        /* a diagonal is a straight band from its top node to its bottom one; where two of its nodes share a place and
+           stand side by side, a band runs along each right edge instead */
+        const is_straight = line.every(v => items_by_cell.get(`${v.column} ${v.depth}`).length === 1);
+        const pieces = is_straight ? [[line[0], line[line.length - 1]]] : line.map(v => [((v.parent !== null) && (v.parent.diagonal === d)) ? v.parent : v, v]);
+        for (const [from, to] of pieces) {
+            bands.push(`<line x1="${from.cx}" y1="${from.cy}" x2="${to.cx}" y2="${to.cy}" stroke="${color}" stroke-opacity="0.18" stroke-width="${2*r + 16}" stroke-linecap="round"/>`);
+        }
+        bands.push(`<text x="${line[0].cx - r - 12}" y="${line[0].cy - r - 2}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="${color}">${d}</text>`);
+        rows.push(`<rect x="${pad + 4}" y="${row_y + 8}" width="12" height="12" rx="3" fill="${color}" fill-opacity="0.35" stroke="${color}"/>${render_value_row(values, left, row_y, `diagonal ${d}`)}`);
+        rows_width = Math.max(rows_width, row_width_from_values(values));
+    }
+    const lists = items_by_diagonal.map(v => `[${v.map(vv => label_of(vv.node)).join(', ')}]`);
+    const walk_by_node = walk_marks_index_by_node(root, marks);
+    const shapes = items.map(v => render_task_node(v, r, {tone: 'plain', badge: '', caption: ''}, walk_by_node.get(v.node)));
+    const width = left + Math.max((column_max - column_min + 1)*step, rows_width) + pad;
+    const height = bottom + 22 + items_by_diagonal.length*36 + pad;
+    const note = `A right child stays on its parent’s diagonal, a left child starts the next one; each band is a diagonal, numbered by its left steps, its nodes in breadth-first order. The result, one list per diagonal, in green: [${lists.join(', ')}].`;
+    return render_task_diagram(width, height, `${bands.join('')}${render_task_edges(items)}${shapes.join('')}${rows.join('')}`, note);
+}
+
+/* a binary tree before and after its task changes it: inverted, every node's children swap sides; rotated left or right,
+   the pivot rises and the root drops, the subtree between them, B, changing parent; rebalanced, by one rotation or
+   two. The nodes keep their tone on both sides, so each can be followed from one tree to the other; the walk of the
+   code, when given, is drawn on the tree before */
+function render_change_diagram(root, marks, kind)
+{
+    let note = '';
+    let verb = '';
+
+    const limit_note = render_tree_limit_note(root);
+    if (limit_note !== null) {
+        return limit_note;
+    }
+    const before = binary_tree_place(root);
+    if (!before.length) {
+        return '';
+    }
+    const shape = tree_shape_from_node(root);
+    const look_by_node = new Map(before.map(v => [v.node, {tone: 'plain', badge: '', caption: ''}]));
+    const after_by_kind = {
+        invert: tree_shape_mirror(shape),
+        'rotate-left': tree_shape_rotate_left(shape),
+        'rotate-right': tree_shape_rotate_right(shape),
+        rebalance: tree_shape_rebalance(shape),
+    };
+    const after_shape = after_by_kind[kind];
+    const pivot = (kind === 'rotate-left') ? shape.right : shape.left;
+    const balance = tree_shape_balance(shape);
+    const is_unchanged = (after_shape === shape);
+    if (kind === 'invert') {
+        for (const item of before.slice(1)) {
+            look_by_node.get(item.node).tone = tree_node_is_under(root.left, item.node) ? 'accent' : 'warn';
+        }
+        verb = 'mirror';
+        note = 'Before and after: at every node the two children swap sides, so the whole tree is mirrored. The root’s left subtree, in teal, ends up on the right, and its right subtree, in orange, on the left.';
+    }
+    if (((kind === 'rotate-left') || (kind === 'rotate-right')) && !is_unchanged) {
+        const is_left = (kind === 'rotate-left');
+        const subtrees = is_left ? [shape.left, pivot.left, pivot.right] : [pivot.left, pivot.right, shape.right];
+        look_by_node.set(root, {tone: 'warn', badge: is_left ? 'x' : 'y', caption: ''});
+        look_by_node.set(pivot.origin, {tone: 'accent', badge: is_left ? 'y' : 'x', caption: ''});
+        for (const [k, subtree] of subtrees.entries()) {
+            if (subtree === null) {
+                continue;
+            }
+            const letter = ['A', 'B', 'C'][k];
+            for (const node of tree_shape_origins(subtree)) {
+                look_by_node.set(node, {tone: (letter === 'B') ? 'ok' : 'plain', badge: (node === subtree.origin) ? letter : '', caption: ''});
+            }
+        }
+        verb = is_left ? 'rotate left' : 'rotate right';
+        note = is_left
+            ? 'x, the root, drops to the left of y, its right child, which rises into its place. B, the keys between x and y, in green, moves from y’s left to x’s right; A and C stay where they were, and the inorder is the same before and after.'
+            : 'y, the root, drops to the right of x, its left child, which rises into its place. B, the keys between x and y, in green, moves from x’s right to y’s left; A and C stay where they were, and the inorder is the same before and after.';
+    }
+    if ((kind === 'rebalance') && !is_unchanged) {
+        const is_left_heavy = (balance > 0);
+        const child = is_left_heavy ? shape.left : shape.right;
+        const child_balance = tree_shape_balance(child);
+        const is_double = is_left_heavy ? (child_balance < 0) : (child_balance > 0);
+        const inner = is_left_heavy ? child.right : child.left;
+        const side = is_left_heavy ? 'left' : 'right';
+        const other = is_left_heavy ? 'right' : 'left';
+        look_by_node.set(root, {tone: 'warn', badge: format_balance(balance), caption: ''});
+        look_by_node.set(child.origin, {tone: 'accent', badge: format_balance(child_balance), caption: ''});
+        if (is_double) {
+            look_by_node.set(inner.origin, {tone: 'ok', badge: format_balance(tree_shape_balance(inner)), caption: ''});
+        }
+        verb = is_double ? `rotate ${label_of(child.origin)} ${side}, then ${label_of(root)} ${other}` : `rotate ${label_of(root)} ${other}`;
+        note = is_double
+            ? `The root is ${format_balance(balance)}, too tall on the ${side}, and its ${side} child leans ${format_balance(child_balance)} the other way, inside: the ${side}-${other} case. The child rotates ${side}, then the root ${other}, and the inner grandchild, in green, rises to the top; every node is balanced after.`
+            : `The root is ${format_balance(balance)}, too tall on the ${side}, and its ${side} child leans the same way or not at all: the ${side}-${side} case. One ${other} rotation lifts the child, in teal, into the root’s place; every node is balanced after.`;
+    }
+    if (is_unchanged && (kind !== 'invert')) {
+        const reason_by_kind = {
+            'rotate-left': 'The root has no right child, no pivot to lift: the tree comes back as it is.',
+            'rotate-right': 'The root has no left child, no pivot to lift: the tree comes back as it is.',
+            rebalance: `The root is ${format_balance(balance)}, within 1: the tree is balanced and comes back as it is.`,
+        };
+        look_by_node.set(root, {tone: 'plain', badge: (kind === 'rebalance') ? format_balance(balance) : '', caption: ''});
+        const layout = task_layout_from_items(before, 0, 0);
+        const walk_by_node = walk_marks_index_by_node(root, marks);
+        const shapes = before.map(v => render_task_node(v, layout.r, look_by_node.get(v.node), walk_by_node.get(v.node)));
+        return render_task_diagram(layout.right + layout.pad, layout.bottom + 10 + layout.pad, `${render_task_edges(before)}${shapes.join('')}`, reason_by_kind[kind]);
+    }
+
+    const after = binary_tree_place(after_shape);
+    const layout_before = task_layout_from_items(before, 0, 24);
+    const gap = 40 + 7.5*verb.length;
+    const layout_after = task_layout_from_items(after, layout_before.right - layout_before.pad + gap, 24);
+    const walk_by_node = walk_marks_index_by_node(root, marks);
+    const shapes = [];
+    for (const item of before) {
+        shapes.push(render_task_node(item, layout_before.r, look_by_node.get(item.node), walk_by_node.get(item.node)));
+    }
+    /* after a rebalance, a marked node shows its new balance; after a rotation, the letters stay on their nodes */
+    for (const item of after) {
+        const look = look_by_node.get(item.node.origin);
+        const badge = ((kind === 'rebalance') && look.badge) ? format_balance(tree_shape_balance(item.node)) : look.badge;
+        shapes.push(render_task_node(item, layout_after.r, {tone: look.tone, badge, caption: ''}, undefined));
+    }
+    const arrow_y = layout_before.top + 0.5*Math.min(layout_before.depth_max, layout_after.depth_max)*layout_before.step_y;
+    const arrow_from = layout_before.right + 10;
+    const arrow_to = layout_after.left - 10;
+    const heads = `<text x="${layout_before.left}" y="${layout_before.pad + 12}" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--muted)">before</text><text x="${layout_after.left}" y="${layout_after.pad + 12}" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--ok)">after</text>`;
+    const arrow = `<line x1="${arrow_from}" y1="${arrow_y}" x2="${arrow_to - 8}" y2="${arrow_y}" stroke="var(--accent)" stroke-width="2"/><path d="M ${arrow_to - 9} ${arrow_y - 6} L ${arrow_to} ${arrow_y} L ${arrow_to - 9} ${arrow_y + 6} Z" fill="var(--accent)"/><text x="${(arrow_from + arrow_to)/2}" y="${arrow_y - 10}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--accent)">${esc(verb)}</text>`;
+    const width = layout_after.right + layout_after.pad;
+    const height = Math.max(layout_before.bottom, layout_after.bottom) + 10 + layout_before.pad;
+    return render_task_diagram(width, height, `${heads}${render_task_edges(before)}${render_task_edges(after)}${arrow}${shapes.join('')}`, note);
+}
+
+/* a binary tree as one of the checks a task makes of it: "heights" shows each node's height and lights the nodes whose
+   two sides differ by more than 1; "mirror" pairs each node of the left side with the node in its mirror place on the
+   right; "ranges" puts under each node the range its value must fall in, set by all its ancestors; "diameter" lights
+   the longest path between two nodes */
+function render_check_diagram(root, marks, kind)
+{
+    let extra = 10;
+    let note = '';
+
+    const limit_note = render_tree_limit_note(root);
+    if (limit_note !== null) {
+        return limit_note;
+    }
+    const items = binary_tree_place(root);
+    if (!items.length) {
+        return '';
+    }
+    const top = items[0];
+    const layout = task_layout_from_items(items, 0, (kind === 'mirror') ? 18 : 0);
+    const look_by_item = new Map(items.map(v => [v, {tone: 'plain', badge: '', caption: ''}]));
+    const height_by_item = new Map();
+    const under = [];
+    const over = [];
+    const lines = [];
+    item_measure(top);
+    if (kind === 'heights') {
+        const offs = [];
+        for (const item of items) {
+            const left = item.left ? height_by_item.get(item.left) : 0;
+            const right = item.right ? height_by_item.get(item.right) : 0;
+            const look = look_by_item.get(item);
+            look.badge = String(height_by_item.get(item));
+            if (Math.abs(left - right) > 1) {
+                look.tone = 'bad';
+                look.caption = `${left} vs ${right}`;
+                offs.push(label_of(item.node));
+            }
+            if (item === top) {
+                look.caption = `${left} vs ${right}`;
+            }
+        }
+        if (!offs.length) {
+            for (const look of look_by_item.values()) {
+                look.tone = 'ok';
+            }
+        }
+        extra = 26;
+        note = offs.length
+            ? `Each node shows its height, a leaf 1; under the root and under each node off balance, the heights of its two sides. At ${offs.join(', ')} they differ by more than 1, in red, so the tree is not balanced: false.`
+            : 'Each node shows its height, a leaf 1, and under the root the heights of its two sides. At every node the two sides differ by 1 at most, so the tree is balanced: true.';
+    }
+    if (kind === 'mirror') {
+        let arc_bottom = layout.bottom;
+
+        const misses = [];
+        look_by_item.get(top).tone = 'accent';
+        item_pair(top.left, top.right);
+        under.push(`<line x1="${top.cx}" y1="${layout.pad + 16}" x2="${top.cx}" y2="${Math.max(arc_bottom, layout.bottom) + 6}" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${top.cx}" y="${layout.pad + 10}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--accent)">mirror</text>`);
+        extra = Math.max(10, arc_bottom - layout.bottom + 10);
+        note = misses.length
+            ? `The mirror line runs through the root. Each node on the left is paired with the node in its mirror place on the right, outer with outer and inner with inner, joined by an arc: ${misses.join(', ')} in red, so the tree is not symmetric: false.`
+            : 'The mirror line runs through the root. Each node on the left is paired with the node in its mirror place on the right, outer with outer and inner with inner, joined by an arc: every pair matches, values and empty places alike, so the tree is symmetric: true.';
+        /* a and b stand in mirror places: their values must match, then a's outer child with b's outer one and a's inner
+           child with b's inner one */
+        function item_pair(a, b) {
+            if ((a === null) && (b === null)) {
+                return;
+            }
+            if ((a === null) || (b === null)) {
+                const one = (a === null) ? b : a;
+                look_by_item.get(one).tone = 'bad';
+                look_by_item.get(one).caption = 'no pair';
+                misses.push(`${label_of(one.node)} has no pair`);
+                return;
+            }
+            const is_match = (label_of(a.node) === label_of(b.node));
+            const dip = 0.3*Math.abs(b.cx - a.cx);
+            look_by_item.get(a).tone = is_match ? 'ok' : 'bad';
+            look_by_item.get(b).tone = is_match ? 'ok' : 'bad';
+            under.push(`<path d="M ${a.cx} ${a.cy + layout.r} Q ${(a.cx + b.cx)/2} ${a.cy + layout.r + dip} ${b.cx} ${b.cy + layout.r}" fill="none" stroke="${is_match ? 'var(--ok)' : 'var(--bad)'}" stroke-width="1.5" stroke-dasharray="4 3"/>`);
+            arc_bottom = Math.max(arc_bottom, a.cy + layout.r + dip/2);
+            if (!is_match) {
+                misses.push(`${label_of(a.node)} faces ${label_of(b.node)}`);
+            }
+            item_pair(a.left, b.right);
+            item_pair(a.right, b.left);
+        }
+    }
+    if (kind === 'ranges') {
+        const outs = [];
+        item_bound(top, -Infinity, Infinity);
+        extra = 26;
+        note = outs.length
+            ? `Under each node, the range its value must fall in, set by every ancestor on its path, not only by its parent: ${outs.join(', ')}, in red, so the tree is not a search tree: false.`
+            : 'Under each node, the range its value must fall in, set by every ancestor on its path, not only by its parent: every value falls in its range, so the tree is a search tree: true.';
+        function item_bound(item, low, high) {
+            if (item === null) {
+                return;
+            }
+            const value = item.node.value;
+            const look = look_by_item.get(item);
+            const range = `(${format_bound(low)}, ${format_bound(high)})`;
+            look.caption = range;
+            look.tone = ((value > low) && (value < high)) ? 'ok' : 'bad';
+            if (look.tone === 'bad') {
+                outs.push(`${label_of(item.node)} is not in ${range}`);
+            }
+            item_bound(item.left, low, value);
+            item_bound(item.right, value, high);
+        }
+    }
+    if (kind === 'diameter') {
+        const top_by_sum = items.reduce((a, b) => (path_size(b) > path_size(a)) ? b : a);
+        const path = [...item_descend(top_by_sum.left).reverse(), top_by_sum, ...item_descend(top_by_sum.right)];
+        const left = top_by_sum.left ? height_by_item.get(top_by_sum.left) : 0;
+        const right = top_by_sum.right ? height_by_item.get(top_by_sum.right) : 0;
+        for (const item of path) {
+            look_by_item.get(item).tone = 'ok';
+        }
+        look_by_item.get(top_by_sum).caption = `${left} + ${right}`;
+        for (let i = 1, end = path.length; i < end; ++i) {
+            lines.push(`<line x1="${path[i - 1].cx}" y1="${path[i - 1].cy}" x2="${path[i].cx}" y2="${path[i].cy}" stroke="var(--ok)" stroke-width="4" stroke-linecap="round"/>`);
+        }
+        extra = 26;
+        const where = (top_by_sum === top) ? 'at the root' : `at ${label_of(top_by_sum.node)}, not at the root`;
+        note = (path.length > 1)
+            ? `The longest path, in green, has ${path.length - 1} edges: ${path.map(v => label_of(v.node)).join(' – ')}. It turns ${where}, its two sides ${left} and ${right} levels deep.`
+            : 'A single node: the longest path has 0 edges.';
+    }
+
+    const walk_by_node = walk_marks_index_by_node(root, marks);
+    const shapes = items.map(v => render_task_node(v, layout.r, look_by_item.get(v), walk_by_node.get(v.node)));
+    const svg = `${under.join('')}${render_task_edges(items)}${lines.join('')}${shapes.join('')}${over.join('')}`;
+    return render_task_diagram(layout.right + layout.pad, layout.bottom + extra + layout.pad, svg, note);
+    function item_measure(item) {
+        if (item === null) {
+            return 0;
+        }
+        const height = 1 + Math.max(item_measure(item.left), item_measure(item.right));
+        height_by_item.set(item, height);
+        return height;
+    }
+    function path_size(item) {
+        return (item.left ? height_by_item.get(item.left) : 0) + (item.right ? height_by_item.get(item.right) : 0);
+    }
+    /* from an item down to a leaf by its taller side, the left one of two as tall */
+    function item_descend(item) {
+        let current = item;
+
+        const out = [];
+        while (current !== null) {
+            out.push(current);
+            const left = current.left ? height_by_item.get(current.left) : 0;
+            const right = current.right ? height_by_item.get(current.right) : 0;
+            current = (left >= right) ? current.left : current.right;
+        }
+        return out;
+    }
+}
+
+/* a bound of a search tree's range: none below or above is minus or plus infinity */
+function format_bound(bound)
+{
+    if (bound === -Infinity) {
+        return '−∞';
+    }
+    if (bound === Infinity) {
+        return '∞';
+    }
+    return label_of(bound);
+}
+
+/* a binary tree's outer boundary, counterclockwise from the root: down the left edge without its leaf, the leaves from
+   left to right, up the right edge without its leaf; each node numbered in that order, the nodes inside dimmed, the
+   result in a row under the tree */
+function render_boundary_diagram(root, marks)
+{
+    const limit_note = render_tree_limit_note(root);
+    if (limit_note !== null) {
+        return limit_note;
+    }
+    const items = binary_tree_place(root);
+    if (!items.length) {
+        return '';
+    }
+    const top = items[0];
+    const left_edge = item_edge(top.left, true);
+    const right_edge = item_edge(top.right, false);
+    const leaves = items.filter(v => (v !== top) && !v.left && !v.right).sort((a, b) => a.x - b.x);
+    const ordered = [top, ...left_edge, ...leaves, ...[...right_edge].reverse()];
+    const look_by_item = new Map(items.map(v => [v, {tone: 'dim', badge: '', caption: ''}]));
+    for (let i = 0, end = ordered.length; i < end; ++i) {
+        look_by_item.set(ordered[i], {tone: item_tone(ordered[i]), badge: String(i + 1), caption: ''});
+    }
+    const inside = items.filter(v => !ordered.includes(v)).map(v => label_of(v.node));
+    const values = ordered.map(v => label_of(v.node));
+    const layout = task_layout_from_items(items, 64, 0);
+    const row_y = layout.bottom + 26;
+    const walk_by_node = walk_marks_index_by_node(root, marks);
+    const shapes = items.map(v => render_task_node(v, layout.r, look_by_item.get(v), walk_by_node.get(v.node)));
+    const left_out = inside.length ? ` ${inside.join(', ')}, inside, ${(inside.length === 1) ? 'is' : 'are'} left out.` : '';
+    const note = `Counterclockwise from the root: down the left edge without its leaf, in teal, the leaves from left to right, in green, then up the right edge without its leaf, in orange; each node numbered in that order.${left_out} The result, in green: [${values.join(', ')}].`;
+    const width = Math.max(layout.right, layout.left + row_width_from_values(values)) + layout.pad;
+    const svg = `${render_task_edges(items)}${shapes.join('')}${render_value_row(values, layout.left, row_y, 'result')}`;
+    return render_task_diagram(width, row_y + 28 + layout.pad, svg, note);
+    /* the edge goes down its own side, or to the other one where its side is empty, and stops before a leaf */
+    function item_edge(item, is_left) {
+        let current = item;
+
+        const out = [];
+        while ((current !== null) && (current.left || current.right)) {
+            out.push(current);
+            const first = is_left ? current.left : current.right;
+            current = first ? first : (is_left ? current.right : current.left);
+        }
+        return out;
+    }
+    function item_tone(item) {
+        if ((item === top) || left_edge.includes(item)) {
+            return 'accent';
+        }
+        if (leaves.includes(item)) {
+            return 'ok';
+        }
+        return 'warn';
+    }
+}
+
+/* a binary tree as a shape the drawing can change: each node a new {value, left, right, origin}, origin the node it
+   stands for, so the tree after a change still knows its nodes */
+function tree_shape_from_node(node)
+{
+    if ((node === null) || (node === undefined)) {
+        return null;
+    }
+    if (!is_object(node)) {
+        return {value: label_of(node), left: null, right: null, origin: node};
+    }
+    return {value: label_of(node), left: tree_shape_from_node(node.left), right: tree_shape_from_node(node.right), origin: node};
+}
+
+function tree_shape_mirror(shape)
+{
+    if (shape === null) {
+        return null;
+    }
+    return {value: shape.value, left: tree_shape_mirror(shape.right), right: tree_shape_mirror(shape.left), origin: shape.origin};
+}
+
+function tree_shape_rotate_left(shape)
+{
+    if ((shape === null) || (shape.right === null)) {
+        return shape;
+    }
+    const pivot = shape.right;
+    return {value: pivot.value, left: {value: shape.value, left: shape.left, right: pivot.left, origin: shape.origin}, right: pivot.right, origin: pivot.origin};
+}
+
+function tree_shape_rotate_right(shape)
+{
+    if ((shape === null) || (shape.left === null)) {
+        return shape;
+    }
+    const pivot = shape.left;
+    return {value: pivot.value, left: pivot.left, right: {value: shape.value, left: pivot.right, right: shape.right, origin: shape.origin}, origin: pivot.origin};
+}
+
+/* the AVL fix of a root off by 2 at most: one rotation when the tall child leans its own way or not at all, two when
+   it leans inside; within 1, the shape as it is */
+function tree_shape_rebalance(shape)
+{
+    const balance = tree_shape_balance(shape);
+    if (balance > 1) {
+        const left = (tree_shape_balance(shape.left) < 0) ? tree_shape_rotate_left(shape.left) : shape.left;
+        return tree_shape_rotate_right({value: shape.value, left, right: shape.right, origin: shape.origin});
+    }
+    if (balance < -1) {
+        const right = (tree_shape_balance(shape.right) > 0) ? tree_shape_rotate_right(shape.right) : shape.right;
+        return tree_shape_rotate_left({value: shape.value, left: shape.left, right, origin: shape.origin});
+    }
+    return shape;
+}
+
+function tree_shape_height(shape)
+{
+    if (shape === null) {
+        return 0;
+    }
+    return 1 + Math.max(tree_shape_height(shape.left), tree_shape_height(shape.right));
+}
+
+/* the left side's height minus the right side's: above 0 the left side is taller */
+function tree_shape_balance(shape)
+{
+    if (shape === null) {
+        return 0;
+    }
+    return tree_shape_height(shape.left) - tree_shape_height(shape.right);
+}
+
+function tree_shape_origins(shape)
+{
+    if (shape === null) {
+        return [];
+    }
+    return [shape.origin, ...tree_shape_origins(shape.left), ...tree_shape_origins(shape.right)];
+}
+
+function tree_node_is_under(top, node)
+{
+    if ((top === null) || (top === undefined) || !is_object(top)) {
+        return top === node;
+    }
+    return (top === node) || tree_node_is_under(top.left, node) || tree_node_is_under(top.right, node);
+}
+
+/* a balance as a sign and a number, +2 or −1, so that the side that is taller reads at once */
+function format_balance(balance)
+{
+    if (balance > 0) {
+        return `+${balance}`;
+    }
+    if (balance < 0) {
+        return `−${-balance}`;
+    }
+    return '0';
+}
+
+/* the way a level is read, beside its band: to the right, or back to the left */
+function render_level_arrow(x, y, is_backward)
+{
+    const from_x = is_backward ? x + 34 : x;
+    const to_x = is_backward ? x : x + 34;
+    const tip = is_backward ? 7 : -7;
+    return `<line x1="${from_x}" y1="${y}" x2="${to_x + tip}" y2="${y}" stroke="var(--accent)" stroke-width="2"/><path d="M ${to_x + tip} ${y - 5} L ${to_x} ${y} L ${to_x + tip} ${y + 5} Z" fill="var(--accent)"/>`;
+}
+
+function render_eye(x, y)
+{
+    return `<path d="M ${x - 12} ${y} Q ${x} ${y - 10} ${x + 12} ${y} Q ${x} ${y + 10} ${x - 12} ${y} Z" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.6"/><circle cx="${x}" cy="${y}" r="3.4" fill="var(--ok)"/>`;
 }
 
 /* a binary node shows both branches when it has one: the empty side is a dot; a value typed where a node goes is a leaf */

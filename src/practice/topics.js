@@ -18,11 +18,18 @@
    `explanation` says how it is solved: `approach` in paragraphs split by a blank line, `example` the input example
    traced, `cost` in time and memory, `pitfalls` the usual mistakes; `sources` are pages to read more, {title, url}.
    `diagram: "columns"` draws the topic's binary trees, of `input.example` and of each test, on their columns, a left
-   child one column left of its parent and a right child one right, the deepest node of each column marked.
+   child one column left of its parent and a right child one right, the deepest node of each column marked; "top-view"
+   marks the shallowest instead, "vertical" lists each column's nodes under it. "diagonals" draws them with a right
+   child one step down and right, so that each diagonal is a slanted band of its own colour. "invert",
+   "rotate-left", "rotate-right" or "rebalance" draws the tree before and after the change, side by side, each node in
+   the same colour on both sides. "heights", "mirror", "ranges" or "diameter" draws each node's height, the mirror line
+   and its pairs, the range each value must fall in, or the longest path; "boundary" numbers the outer boundary.
    `diagram: "threads"` draws them for inorder, each node a step right of the one before it so that they read from left
    to right in inorder, the threads of Morris traversal dashed, the values in that order under the tree.
    `diagram: "preorder"`, "inorder", "postorder" or "reverse-inorder" draws them the same way, each node numbered as
-   that traversal takes it, the values in that order under the tree. The other topics draw them as tidy trees.
+   that traversal takes it, the values in that order under the tree. "level-order", "zigzag", "left-view" or
+   "right-view" draws them with a band for each level: numbered as they are read, an arrow for each level's way, or
+   the first or last node of each level lit, seen from its side. The other topics draw them as tidy trees.
    A string in `input.example` is shown as it is written: a string param carries its own quotes there. */
 const PRACTICE_GROUPS = ['Fundamentals', 'Walks', 'Search', 'Transformations', 'Editing in place', 'Tree and flat data', 'Parent links', 'Binary trees', 'Binary traversal', 'File systems', 'AVL trees', 'Red-black trees', 'B-trees', 'Arrays', 'MongoDB'];
 
@@ -3746,12 +3753,16 @@ function forest_move_node_index($siblings, $parent_id, &$record_by_id)
         fn: 'invert_tree',
         params: ['root'],
         signature: 'function invert_tree(root)',
-        brief: 'Return a new binary tree by swapping the left and right branches at every node.',
-        rules: ['Each node has value, left, and right properties. A missing branch is null. Keep the input unchanged.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree mirrored, as a new tree: at every node, not only at the root, the left and right children swap sides.',
+        rules: [
+            'In the example 4 keeps its place, its subtrees 2 and 7 swap sides, and inside each the children swap too: 2’s 1 and 3 become 3 and 1. The drawing shows the tree before and after, each node in the colour of the side it came from.',
+            'Each node has value, left, and right properties. A missing branch is null. Keep the input unchanged.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 4, left: {value: 2, left: {value: 1, left: null, right: null}, right: {value: 3, left: null, right: null}}, right: {value: 7, left: {value: 6, left: null, right: null}, right: {value: 9, left: null, right: null}}}}},
+        diagram: 'invert',
         explanation: {
             approach: 'Inverting mirrors the tree left to right: at every node, not only at the root, what was on the right ends up on the left. The recursive definition of a binary tree gives the solution in one line: the inverted tree has the same root value, its left subtree is the inverted old right subtree, and its right subtree is the inverted old left subtree. The empty tree inverts to itself, `null`.\n\nWhy that is complete: the swap at the root puts whole subtrees on the other side, and the recursive calls mirror the inside of each one. Every node is handled by exactly one call, so every pair of branches is swapped exactly once.\n\nBecause the input must stay unchanged, the function builds new nodes `{value, left: invert_tree(root.right), right: invert_tree(root.left)}` instead of swapping `left` and `right` in place. Inverting twice gives back a tree equal to the original.',
-            example: 'The root 5 has no left child and a right child 8. invert_tree(5) builds a new node 5 whose left is invert_tree(8) and whose right is invert_tree(null), which is `null`. invert_tree(8) builds a node 8 with two `null` branches. The result is {value: 5, left: {value: 8, left: null, right: null}, right: null}: the 8 has moved from the right to the left.',
+            example: 'invert_tree(4) builds a new 4 whose left is invert_tree(7) and whose right is invert_tree(2). invert_tree(7) builds a new 7 whose left is invert_tree(9), a leaf 9, and whose right is invert_tree(6), a leaf 6. invert_tree(2) builds a new 2 with 3 on its left and 1 on its right. The result is 4 with the children 7 and 2, 7 with 9 and 6, 2 with 3 and 1: the tree before, seen in a mirror.',
             cost: 'Time O(n): one call per node. Memory O(n) for the new tree and O(h) for the calls on the stack, 20 deep on “Leaning left, twenty deep” and n on a chain.',
             pitfalls: [
                 'Swapping `root.left` and `root.right` in place changes the input, which the rules forbid.',
@@ -3793,6 +3804,7 @@ function invert_tree($root)
     ];
 }`,
         cases: [
+            {label: 'The example', args: [{value: 4, left: {value: 2, left: {value: 1, left: null, right: null}, right: {value: 3, left: null, right: null}}, right: {value: 7, left: {value: 6, left: null, right: null}, right: {value: 9, left: null, right: null}}}]},
             {label: 'Branching tree', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Sparse branches', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Single node', args: [{value: 7, left: null, right: null}]},
@@ -3812,12 +3824,16 @@ function invert_tree($root)
         fn: 'is_height_balanced',
         params: ['root'],
         signature: 'function is_height_balanced(root)',
-        brief: 'Return whether every node has left and right subtree heights that differ by at most one.',
-        rules: ['Use height 0 for a missing branch and height 1 for a leaf. An empty tree is balanced.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return whether the tree is height-balanced: at every node, not only at the root, the heights of its two subtrees differ by 1 at most.',
+        rules: [
+            'In the example the answer is false. The drawing shows each node’s height: the root’s two sides are both 3 tall, yet at 3 the sides are 2 and 0, too far apart.',
+            'Use height 0 for a missing branch and height 1 for a leaf. An empty tree is balanced.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: {value: 3, left: {value: 2, left: {value: 1, left: null, right: null}, right: null}, right: null}, right: {value: 8, left: {value: 7, left: null, right: null}, right: {value: 9, left: null, right: {value: 10, left: null, right: null}}}}}},
+        diagram: 'heights',
         explanation: {
             approach: 'A tree is height-balanced when at every node the heights of the left and right subtrees differ by at most 1. Every node, not just the root: two subtrees of equal height can each be lopsided inside. It is the balance rule that AVL trees keep after every insert and delete.\n\nChecking each node with its own height computation works but measures the same subtrees again and again. The better way is one postorder pass in which a helper returns either the height of a subtree or a sentinel, -1, that means “unbalanced somewhere in here”. A node gets the answers from its two children; if either is -1, or they differ by more than 1, it returns -1 as well; otherwise it returns 1 + the larger. The tree is balanced when the root’s answer is not -1.\n\nPostorder is forced: a node can judge itself only once it knows both heights, and those come from below. A -1 is passed straight up, so the root hears of an imbalance anywhere in the tree.',
-            example: 'The root 5 has no left child and a right child 8. For 5’s left, `null`, the height is 0. For 8 both children are `null`: heights 0 and 0, a difference of 0, so 8 has height 1. At 5 the heights are 0 and 1, a difference of 1, which is allowed, so 5 returns 2, not -1, and the answer is true. One more node under 8 would give 5 the heights 0 and 2, and the answer would be false.',
+            example: 'subtree_height(1), a leaf, is 1, and subtree_height(2) is 2: 1 on its left, nothing on its right, a difference of 1. At 3 the left side is 2 and the right side, `null`, is 0: a difference of 2, so 3 returns -1. The right side of the root alone would pass: 7 and 10 are 1, 9 is 2, with 0 and 1, and 8 is 3, with 1 and 2. At the root the left side is -1, and the -1 goes up: the answer is false, though measured by height alone both sides of the root are 3 tall.',
             cost: 'Time O(n): each node is visited once. Memory O(h) for the calls on the stack. A separate height call at every node costs O(n × h), O(n²) on a chain.',
             pitfalls: [
                 'Comparing heights only at the root misses an imbalance lower down: in “Equal root heights hide an imbalance” both sides of the root have height 3, but the node 1 has heights 2 and 0.',
@@ -3870,6 +3886,7 @@ function is_height_balanced_height($current)
     return 1 + max($left, $right);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 5, left: {value: 3, left: {value: 2, left: {value: 1, left: null, right: null}, right: null}, right: null}, right: {value: 8, left: {value: 7, left: null, right: null}, right: {value: 9, left: null, right: {value: 10, left: null, right: null}}}}]},
             {label: 'Balanced but not perfectly symmetric', args: [{value: 5, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 4, left: null, right: null}}, right: {value: 8, left: null, right: null}}]},
             {label: 'Height difference at the root', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Equal root heights hide an imbalance', args: [{value: 0, left: {value: 1, left: {value: 2, left: {value: 3, left: null, right: null}, right: null}, right: null}, right: {value: 4, left: {value: 5, left: {value: 6, left: null, right: null}, right: null}, right: {value: 7, left: null, right: null}}}]},
@@ -3888,12 +3905,16 @@ function is_height_balanced_height($current)
         fn: 'is_binary_tree_symmetric',
         params: ['root'],
         signature: 'function is_binary_tree_symmetric(root)',
-        brief: 'Return whether the two sides are mirror images, including values and empty positions.',
-        rules: ['An empty tree and a single node are symmetric.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return whether the tree is its own mirror image: its left side, seen in a mirror, is its right side, values and empty places alike.',
+        rules: [
+            'In the example the answer is true: in the drawing the mirror line runs through the root, and each pair joined by an arc matches, outer with outer, 3 and 3, inner with inner, 4 and 4.',
+            'An empty tree and a single node are symmetric.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 1, left: {value: 2, left: {value: 3, left: null, right: null}, right: {value: 4, left: null, right: null}}, right: {value: 2, left: {value: 4, left: null, right: null}, right: {value: 3, left: null, right: null}}}}},
+        diagram: 'mirror',
         explanation: {
             approach: 'A tree is symmetric when its left subtree is the mirror image of its right subtree. In a mirror, left matches right, so the question is about pairs of nodes, one from each side, and not about comparing each side with itself.\n\nTwo subtrees a and b are mirrors when both are empty, or when both exist, have equal values, and a’s left mirrors b’s right (the outside pair) and a’s right mirrors b’s left (the inside pair). That is the helper `is_mirror(a, b)`, called on `root.left` and `root.right`. The empty tree is symmetric, and so is a single node, whose two missing children are a matching pair.\n\nWhen only one of a and b is `null`, the shapes differ and the answer is false at once, before any `.value` is read. Since `&&` stops at the first false, the walk ends at the first mismatch.',
-            example: 'The root 5 has no left child and a right child 8. The function calls is_mirror(null, 8): one side is `null` and the other is not, so it returns false, and the tree is not symmetric. The 8 would need a partner, another 8, on the left of 5.',
+            example: 'is_mirror(2, 2), the root’s two children: their values match, so next come the outer children, the left 2’s left and the right 2’s right, is_mirror(3, 3), and then the inner ones, is_mirror(4, 4). Each pair matches, and their children are `null` on both sides, which match too. The answer is true. Had the right 2 kept the same children as the left one, 3 then 4, the outer pair would be 3 and 4, and the answer false.',
             cost: 'Time O(n): each node takes part in one comparison. Memory O(h) for the calls on the stack.',
             pitfalls: [
                 'Comparing left with left and right with right checks that the two sides are equal, not mirrored: in “Same side gap breaks the mirror” both sides are 2 with a left child 3, and the tree is not symmetric.',
@@ -3937,6 +3958,7 @@ function is_binary_tree_symmetric_mirror($a, $b)
         && is_binary_tree_symmetric_mirror($a->right, $b->left);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 1, left: {value: 2, left: {value: 3, left: null, right: null}, right: {value: 4, left: null, right: null}}, right: {value: 2, left: {value: 4, left: null, right: null}, right: {value: 3, left: null, right: null}}}]},
             {label: 'Matching outside and inside branches', args: [{value: 1, left: {value: 2, left: {value: 3, left: null, right: null}, right: {value: 4, left: null, right: null}}, right: {value: 2, left: {value: 4, left: null, right: null}, right: {value: 3, left: null, right: null}}}]},
             {label: 'Same side gap breaks the mirror', args: [{value: 1, left: {value: 2, left: {value: 3, left: null, right: null}, right: null}, right: {value: 2, left: {value: 3, left: null, right: null}, right: null}}]},
             {label: 'Different leaves', args: [{value: 1, left: {value: 2, left: null, right: null}, right: {value: 3, left: null, right: null}}]},
@@ -4042,12 +4064,16 @@ function bst_find_kth_smallest($root, $k)
         fn: 'is_valid_bst',
         params: ['root'],
         signature: 'function is_valid_bst(root)',
-        brief: 'Return whether the binary tree satisfies the strict search tree property.',
-        rules: ['Every value in a left subtree must be smaller than its ancestor, and every value in a right subtree must be greater. Duplicate values are invalid. An empty tree is valid.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return whether the tree is a strict search tree: at every node, every value of its left subtree smaller than the node, every value of its right subtree greater.',
+        rules: [
+            'In the example the answer is false. Under each node the drawing shows the range its value must fall in: 6 is a fine right child of 3, but it is in the left subtree of 5, so it must be below 5 too, in (3, 5).',
+            'Duplicate values are invalid. An empty tree is valid.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: null, right: null}}, right: {value: 8, left: {value: 7, left: null, right: null}, right: {value: 9, left: null, right: null}}}}},
+        diagram: 'ranges',
         explanation: {
             approach: 'The search tree property is about whole subtrees, not only children: every value in a node’s left subtree must be smaller than the node, and every value in its right subtree larger. Checking each node against its parent is not enough: a node deep in the left subtree of 8 can be larger than its own parent and still have to be smaller than 8.\n\nSo pass down the range a node’s value must fall in. The root may be anything, `(-Infinity, Infinity)`. Going left from a node with value v keeps the lower bound and makes v the upper bound; going right keeps the upper bound and makes v the lower bound. Each range is narrowed by all the ancestors on the way down, so a node is checked against every one of them at once. The bounds are exclusive, which rules out duplicates.\n\n`valid(node, min, max)` returns true for `null`, false when the value is not strictly between `min` and `max`, and otherwise the answer for both children with their narrower ranges. Another way to the same answer: an inorder walk of a valid tree is strictly increasing, so it is enough to compare each value with the one before it.',
-            example: 'The root 5 has no left child and a right child 8. valid(5, -Infinity, Infinity): 5 is inside the range. Its left is `null`, which is valid. Its right is checked with the range (5, Infinity): 8 is inside it, and both its children are `null`. The answer is true. Had the right child been 3, it would fall outside (5, Infinity) and the answer would be false.',
+            example: 'valid(5, -Infinity, Infinity): 5 is inside. Its left, 3, is checked with (-Infinity, 5) and is inside; 3’s left, 1, with (-Infinity, 3), inside too. 3’s right, 6, is checked with (3, 5): it is above 3, as a right child must be, but not below 5, so it falls outside, and the answer is false. Checking each node only against its parent would pass this tree.',
             cost: 'Time O(n): each node is checked once, and `&&` stops at the first failure. Memory O(h) for the calls on the stack.',
             pitfalls: [
                 'Comparing a node only with its children passes “Ancestor bound crossed”: 9 is a fine right child of 3 but sits in the left subtree of 8.',
@@ -4097,6 +4123,7 @@ function is_valid_bst_within($current, $min, $max)
         && is_valid_bst_within($current->right, $current->value, $max);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 5, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: null, right: null}}, right: {value: 8, left: {value: 7, left: null, right: null}, right: {value: 9, left: null, right: null}}}]},
             {label: 'Valid tree', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Ancestor bound crossed', args: [{value: 8, left: {value: 3, left: null, right: {value: 9, left: null, right: null}}, right: {value: 12, left: null, right: null}}]},
             {label: 'Duplicate value', args: [{value: 2, left: {value: 2, left: null, right: null}, right: null}]},
@@ -4117,12 +4144,16 @@ function is_valid_bst_within($current, $min, $max)
         fn: 'tree_diameter',
         params: ['root'],
         signature: 'function tree_diameter(root)',
-        brief: 'Return the number of edges in the longest path between any two nodes of a binary tree.',
-        rules: ['The path can be entirely inside one subtree. A single node or an empty tree has diameter 0.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the number of edges on the longest path between any two nodes of the tree; the path need not pass through the root.',
+        rules: [
+            'In the example the answer is 6: the path lit in the drawing, 5 – 4 – 3 – 2 – 6 – 7 – 8, turns at 2, under the root. Through the root the longest path has only 5 edges, from 5 up to 1 and down to 9.',
+            'A single node or an empty tree has diameter 0.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 1, left: {value: 2, left: {value: 3, left: {value: 4, left: {value: 5, left: null, right: null}, right: null}, right: null}, right: {value: 6, left: null, right: {value: 7, left: null, right: {value: 8, left: null, right: null}}}}, right: {value: 9, left: null, right: null}}}},
+        diagram: 'diameter',
         explanation: {
             approach: 'Every path in a tree has one highest node, where it turns from going up to going down. The longest path that turns at a given node goes as far down its left side as it can and as far down its right side as it can, so its length in edges is the height of the left subtree plus the height of the right subtree, with height counted in nodes and `null` as 0.\n\nThe diameter is the largest of these sums over all nodes. The best node is not always the root: the longest path can lie inside one subtree, as in “Longest path avoids root”.\n\nOne postorder pass computes it all. `height(node)` gets the heights of both children, updates the best sum, `out = max(out, left + right)`, and returns `1 + max(left, right)` to its parent. When it is done, `out` holds the diameter; an empty tree and a single node leave it at 0.',
-            example: 'The root 5 has no left child and a right child 8. height(8) sees two `null` children, heights 0 and 0, a sum of 0, and returns 1. At 5 the heights are 0 and 1, the sum is 1, so `out` becomes 1, and height(5) returns 2. The diameter is 1: the one edge from 5 to 8.',
+            example: 'height(5) is 1, height(4) 2 and height(3) 3; on the other side height(8) is 1, height(7) 2 and height(6) 3. At 2 the two sides are 3 and 3: a path of 3 + 3 = 6 edges turns there, and `out` becomes 6; height(2) is 4. At the root 1 the sides are 4 and height(9), 1: a path of 5 edges, less than 6, so `out` stays 6. The diameter is 6.',
             cost: 'Time O(n): each node is visited once. Memory O(h) for the calls on the stack. Computing the two heights from scratch at every node would be O(n × h), O(n²) on a chain.',
             pitfalls: [
                 'Taking only `left + right` at the root misses a longer path inside a subtree: “Longest path avoids root” has a diameter of 4, while the root sees 3 + 0 = 3.',
@@ -4174,6 +4205,7 @@ function tree_diameter_height($current, &$diameter)
     return 1 + max($left, $right);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 1, left: {value: 2, left: {value: 3, left: {value: 4, left: {value: 5, left: null, right: null}, right: null}, right: null}, right: {value: 6, left: null, right: {value: 7, left: null, right: {value: 8, left: null, right: null}}}}, right: {value: 9, left: null, right: null}}]},
             {label: 'Branching tree', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Longest path avoids root', args: [{value: 0, left: {value: 1, left: {value: 2, left: {value: 3, left: null, right: null}, right: null}, right: {value: 4, left: null, right: {value: 5, left: null, right: null}}}, right: null}]},
             {label: 'One-sided tree', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
@@ -4423,12 +4455,16 @@ function binary_tree_traverse_postorder_visit($current, &$values)
         fn: 'binary_tree_traverse_level_order',
         params: ['root'],
         signature: 'function binary_tree_traverse_level_order(root)',
-        brief: 'Return all values in breadth-first order.',
-        rules: ['Visit left before right within a level. Include only existing nodes and keep duplicate values.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree’s values level by level, from the root down, each level from left to right.',
+        rules: [
+            'In the example the order is [2, 7, 9, 5, 6, 4, 3], a band for each level in the drawing and each node numbered as it is read: 9 comes before 5 and 6, though they hang under 7, since the whole level 1 goes first.',
+            'Include only existing nodes and keep duplicate values.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 2, left: {value: 7, left: {value: 5, left: null, right: null}, right: {value: 6, left: null, right: null}}, right: {value: 9, left: null, right: {value: 4, left: {value: 3, left: null, right: null}, right: null}}}}},
+        diagram: 'level-order',
         explanation: {
             approach: 'Level order lists the root, then all the nodes at depth 1 from left to right, then depth 2, and so on. It is breadth-first search on a tree: nodes are reached in order of their distance from the root.\n\nThe tool is a queue, first in, first out. Start with the root in it; again and again take the node at the front, emit its value, and add its existing children at the back, left first. Why it works: every node of depth d + 1 is added when its parent, at depth d, is taken out, so all of depth d is in the queue before any of depth d + 1, and within a depth the left-to-right order of the parents carries over to their children.\n\nIn JavaScript, `queue.shift()` re-indexes all the remaining elements, which can make each step O(n) on a big tree; reading the array with an index `i` that only moves forward keeps each step O(1). The reference also records each node’s depth and groups the values by it, which gives the same flat order.',
-            example: 'The root 5 has no left child and a right child 8. The queue starts as [5]. Take 5 and emit it; its left is `null` and is skipped, its right, 8, is added: the queue is [8]. Take 8 and emit it; it has no children. The queue is empty, and the result is [5, 8].',
+            example: 'The queue starts as [2]. Take 2 and emit it, and add its children 7 and 9: the queue is [7, 9]. Take 7, emit it, and add 5 and 6: [9, 5, 6]. Take 9 and emit it; its left is `null` and is skipped, its right, 4, is added: [5, 6, 4]. Take 5 and 6, leaves, and emit them; take 4, emit it, and add 3; take 3 and emit it. The queue is empty, and the result is [2, 7, 9, 5, 6, 4, 3], level by level, as the drawing numbers them.',
             cost: 'Time O(n): each node enters and leaves the queue once. Memory O(n): the array used as a queue ends up holding every node. A queue that drops the nodes it has taken holds O(w) at a time, w the width of the widest level, about n/2 in a full tree.',
             pitfalls: [
                 'A stack instead of a queue gives a depth-first order: on “Uneven search tree”, 8, 10, 14, ... instead of 8, 3, 10, ...',
@@ -4490,6 +4526,7 @@ function binary_tree_traverse_level_order($root)
     return array_merge(...$levels);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 2, left: {value: 7, left: {value: 5, left: null, right: null}, right: {value: 6, left: null, right: null}}, right: {value: 9, left: null, right: {value: 4, left: {value: 3, left: null, right: null}, right: null}}}]},
             {label: 'Uneven search tree', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'One-sided shape', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Single leaf', args: [{value: 0, left: null, right: null}]},
@@ -4581,12 +4618,16 @@ function binary_tree_traverse_reverse_inorder_visit($current, &$values)
         fn: 'binary_tree_traverse_vertical',
         params: ['root'],
         signature: 'function binary_tree_traverse_vertical(root)',
-        brief: 'Return one array per column, from the leftmost to rightmost column.',
-        rules: ['The root is in column 0. Left subtracts 1 and right adds 1. Within each column use breadth-first order, with left before right for ties.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree’s nodes column by column, from the leftmost column to the rightmost: one array per column, its nodes from the top down.',
+        rules: [
+            'The root is in column 0; a left child is one column left of its parent, a right child one right. In the example the result is [[4], [9, 5], [3, 0, 1], [8, 2], [7]], each column’s nodes listed under it in the drawing.',
+            'Within a column the nodes go from the top down; two at the same depth, as 0 and 1 in column 0, go from left to right, not by value.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 3, left: {value: 9, left: {value: 4, left: null, right: null}, right: {value: 0, left: null, right: {value: 2, left: null, right: null}}}, right: {value: 8, left: {value: 1, left: {value: 5, left: null, right: null}, right: null}, right: {value: 7, left: null, right: null}}}}},
+        diagram: 'vertical',
         explanation: {
             approach: 'Give every node a column: the root is 0, a left child is its parent’s column minus 1, a right child plus 1. The output is the columns from the leftmost to the rightmost, each listing its nodes from top to bottom, and nodes at the same depth from left to right. A node’s column depends only on the path to it, so it travels with the node.\n\nBreadth-first search gives exactly the order wanted inside a column: it takes the nodes depth by depth, and left to right within a depth. So run BFS with a queue of `{node, column}` pairs and append each value to its column’s list in a Map. Each list is in the right order as it is built; nothing inside a column needs sorting.\n\nThe Map holds the columns in the order they were first reached, not from left to right. Sort the column keys numerically, `(a, b) => a - b`, and read out their lists. Columns can be negative, which is why a Map is easier than an array indexed by column.',
-            example: 'The root 5 has no left child and a right child 8. The queue starts with {5, column 0}. Take it: column 0 gets [5], and 8 goes in with column 1. Take {8, 1}: column 1 gets [8]. The keys 0 and 1 sorted are [0, 1], so the result is [[5], [8]]. In “Tied depth uses left to right, not value order”, 9 and 3 both land in column 0 at depth 2, and 9 comes first because BFS reaches the left side first: [[2], [1, 9, 3], [4]].',
+            example: 'The queue starts with {3, column 0}. Take it: column 0 gets [3], and 9 goes in with column -1, 8 with column 1. Take 9: column -1 gets [9], and its children 4 and 0 go in with columns -2 and 0. Take 8: column 1 gets [8], and 1 and 7 go in with columns 0 and 2. Then 4 starts column -2; 0 joins column 0, and 1 joins it after 0, since BFS reaches the left side first; 7 starts column 2. Last come 2, 0’s right child, in column 1, and 5, 1’s left child, in column -1. The keys sorted are [-2, -1, 0, 1, 2], so the result is [[4], [9, 5], [3, 0, 1], [8, 2], [7]].',
             cost: 'Time O(n + c log c), c the number of columns, at most n: the BFS is O(n) and only the keys are sorted. Memory O(n) for the queue and the lists.',
             pitfalls: [
                 'A depth-first walk puts every node in the right column but in the wrong place inside it: a deep node on the left side gets there before a shallower one on the right side.',
@@ -4653,6 +4694,7 @@ function binary_tree_traverse_vertical($root)
     return array_values($values_by_column);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 3, left: {value: 9, left: {value: 4, left: null, right: null}, right: {value: 0, left: null, right: {value: 2, left: null, right: null}}}, right: {value: 8, left: {value: 1, left: {value: 5, left: null, right: null}, right: null}, right: {value: 7, left: null, right: null}}}]},
             {label: 'Tied depth uses left to right, not value order', args: [{value: 1, left: {value: 2, left: null, right: {value: 9, left: null, right: null}}, right: {value: 4, left: {value: 3, left: null, right: null}, right: null}}]},
             {label: 'Negative columns and gaps', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Single column', args: [{value: 0, left: null, right: null}]},
@@ -4669,12 +4711,16 @@ function binary_tree_traverse_vertical($root)
         fn: 'binary_tree_traverse_diagonal',
         params: ['root'],
         signature: 'function binary_tree_traverse_diagonal(root)',
-        brief: 'Group nodes by the number of left turns from the root.',
-        rules: ['A right edge stays on the same diagonal. A left edge starts the next diagonal. Within a diagonal use breadth-first order, with left before right for ties.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree’s nodes diagonal by diagonal, one array each: a right child stays on its parent’s diagonal, a left child starts the next one, so a node’s diagonal is the number of left steps on its path from the root.',
+        rules: [
+            'In the example the result is [[6, 9, 11], [2, 7, 8], [1, 3]], each diagonal in a colour of its own in the drawing: 6, 9 and 11 are the root and its chain of right children; 7, a left child in the right subtree, is one left step from the root, as 2 is, so it joins 2’s diagonal.',
+            'Within a diagonal use breadth-first order, with left before right for ties.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 6, left: {value: 2, left: {value: 1, left: null, right: {value: 3, left: null, right: null}}, right: null}, right: {value: 9, left: {value: 7, left: null, right: {value: 8, left: null, right: null}}, right: {value: 11, left: null, right: null}}}}},
+        diagram: 'diagonals',
         explanation: {
             approach: 'A diagonal here is a line that slopes down to the right. A step to a right child stays on the line; a step to a left child moves onto the next one. So a node’s diagonal is the number of left edges on its path from the root: the root and its chain of right children are diagonal 0, their left children start diagonal 1, and so on.\n\nLike the column in vertical order, the diagonal travels with the node: a right child gets its parent’s diagonal, a left child its parent’s plus 1. Run BFS with a queue of `{node, diagonal}` and append each value to `out[diagonal]`. BFS order is the order the rules want inside a diagonal: by depth, then left to right.\n\nDiagonals start at 0, and every node of diagonal d + 1 hangs, somewhere above it, from a node of diagonal d, which BFS has taken out earlier. So `out[d]` always exists before `out[d + 1]` is first used: `out` fills from index 0 without gaps and is the answer as it stands, with no sorting.',
-            example: 'The root 5 has no left child and a right child 8. Take {5, 0}: diagonal 0 gets [5], and 8, a right child, goes in with diagonal 0 too. Take {8, 0}: diagonal 0 becomes [5, 8]. The result is [[5, 8]]: a chain of right children is one diagonal. On “Several diagonals”, the 8, 3, 10 tree, the result is [[8, 10, 14], [3, 6, 7, 13], [1, 4]].',
+            example: 'Take {6, 0}: diagonal 0 gets [6]; its left child 2 goes in with diagonal 1, its right child 9 with diagonal 0. Take 2: diagonal 1 gets [2], and 1, a left child, goes in with diagonal 2. Take 9: diagonal 0 becomes [6, 9]; 7, a left child, goes in with 1, and 11 with 0. Then 1 starts diagonal 2, 7 joins diagonal 1 and 11 joins diagonal 0. Last come 3, 1’s right child, which stays on diagonal 2, and 8, 7’s right child, on diagonal 1. The result is [[6, 9, 11], [2, 7, 8], [1, 3]].',
             cost: 'Time O(n): each node enters and leaves the queue once. Memory O(n) for the queue and the result.',
             pitfalls: [
                 'Adding 1 on the right edge instead of the left one groups by right turns: “Right-only chain” must stay one diagonal, [[1, 2, 3]].',
@@ -4735,6 +4781,7 @@ function binary_tree_traverse_diagonal($root)
     return $out;
 }`,
         cases: [
+            {label: 'The example', args: [{value: 6, left: {value: 2, left: {value: 1, left: null, right: {value: 3, left: null, right: null}}, right: null}, right: {value: 9, left: {value: 7, left: null, right: {value: 8, left: null, right: null}}, right: {value: 11, left: null, right: null}}}]},
             {label: 'Several diagonals', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Left-only chain', args: [{value: 3, left: {value: 2, left: {value: 1, left: null, right: null}, right: null}, right: null}]},
             {label: 'Right-only chain', args: [{value: 1, left: null, right: {value: 2, left: null, right: {value: 3, left: null, right: null}}}]},
@@ -4751,12 +4798,16 @@ function binary_tree_traverse_diagonal($root)
         fn: 'binary_tree_list_left_view',
         params: ['root'],
         signature: 'function binary_tree_list_left_view(root)',
-        brief: 'Return the leftmost visible node on each level, from top to bottom.',
-        rules: ['Use the leftmost existing node on each level. A null root returns [].'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return what the tree shows seen from the left: the first node of each level, from the top down.',
+        rules: [
+            'In the example the result is [1, 2, 5, 6], lit in green in the drawing: 5 is a right child, and 6 is in the right subtree, since the left one ends at level 2.',
+            'A null root returns [].',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 1, left: {value: 2, left: null, right: {value: 5, left: null, right: null}}, right: {value: 3, left: null, right: {value: 4, left: {value: 6, left: null, right: null}, right: null}}}}},
+        diagram: 'left-view',
         explanation: {
             approach: 'Seen from the left, each level of the tree shows one node: the leftmost node that exists at that depth. It is not always a left child: where the left subtree is shorter, the deeper levels show nodes of the right subtree.\n\nA depth-first walk that goes left before right reaches, at each depth, the leftmost node of that depth before any other node of that depth: of two nodes at the same depth, the one further left lies in a subtree the walk enters earlier. So walk with `(node, depth)` in preorder and record a value only when `depth === out.length`, which means nothing at this depth has been recorded yet. `out` then has one value per level, from the top down.\n\nBreadth-first search works too: go level by level and keep the first node of each level.',
-            example: 'The root 5 has no left child and a right child 8. visit(5, 0): `out` is empty and the depth is 0, so 5 is recorded. Its left is `null`. visit(8, 1): `out.length` is 1, equal to the depth, so 8 is recorded, though it is a right child, because nothing else is at depth 1. The result is [5, 8].',
+            example: 'visit(1, 0): `out` is empty and the depth is 0, so 1 is recorded. Left first: visit(2, 1) finds `out.length` 1, equal to the depth, and records 2. 2 has no left child; visit(5, 2) records 5, a right child, yet the first node at depth 2. Back to 1’s right: visit(3, 1) and visit(4, 2) find their depths taken; visit(6, 3) finds `out.length` 3, equal to the depth, and records 6. The result is [1, 2, 5, 6]: 6 comes from the right subtree, where the left one has no level 3.',
             cost: 'Time O(n): each node is visited once. Memory O(h) for the calls on the stack.',
             pitfalls: [
                 'Following only left children stops where the left side ends: “Only a right subtree remains” wants [1, 2, 4], where 4 comes from the right subtree.',
@@ -4809,6 +4860,7 @@ function binary_tree_list_left_view_visit($current, $depth, &$values)
     binary_tree_list_left_view_visit($current->right, $depth + 1, $values);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 1, left: {value: 2, left: null, right: {value: 5, left: null, right: null}}, right: {value: 3, left: null, right: {value: 4, left: {value: 6, left: null, right: null}, right: null}}}]},
             {label: 'Search tree with gaps', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Only a right subtree remains', args: [{value: 1, left: {value: 2, left: null, right: null}, right: {value: 3, left: {value: 4, left: null, right: null}, right: null}}]},
             {label: 'One node', args: [{value: 0, left: null, right: null}]},
@@ -4825,12 +4877,16 @@ function binary_tree_list_left_view_visit($current, $depth, &$values)
         fn: 'binary_tree_list_right_view',
         params: ['root'],
         signature: 'function binary_tree_list_right_view(root)',
-        brief: 'Return the rightmost visible node on each level, from top to bottom.',
-        rules: ['Use the rightmost existing node on each level. A null root returns [].'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return what the tree shows seen from the right: the last node of each level, from the top down.',
+        rules: [
+            'In the example the result is [1, 3, 5, 7], lit in green in the drawing: 5 is a left child, and 7 is in the left subtree, since the right one ends at level 2.',
+            'A null root returns [].',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 1, left: {value: 2, left: {value: 4, left: {value: 7, left: null, right: null}, right: null}, right: null}, right: {value: 3, left: {value: 5, left: null, right: null}, right: null}}}},
+        diagram: 'right-view',
         explanation: {
             approach: 'Seen from the right, each level shows the rightmost node that exists at that depth. Where the right subtree is shorter than the left one, the deeper levels show nodes of the left subtree, so following right children alone is not enough.\n\nA depth-first walk that goes right before left (node, right, left) reaches the rightmost node of each depth before any other node of that depth, by the mirror of the left-view argument. Walk with `(node, depth)` and record a value when `depth === out.length`, that is, at the first node seen at this depth.\n\nWith BFS instead, the answer is the last node taken from the queue on each level.',
-            example: 'The root 5 has no left child and a right child 8. visit(5, 0) records 5. Its right child comes first: visit(8, 1) finds `out.length` 1, equal to the depth, and records 8. Then 5’s left, `null`. The result is [5, 8], the same as the left view, since each level has one node. “Only a left subtree remains” shows the difference: [1, 3, 4], where 4 comes from the left subtree.',
+            example: 'visit(1, 0) records 1. Right first: visit(3, 1) finds `out.length` 1, equal to the depth, and records 3. 3 has no right child; visit(5, 2) records 5, a left child, yet the first node at depth 2 the walk meets. Back to 1’s left: visit(2, 1) and visit(4, 2) find their depths taken; visit(7, 3) finds `out.length` 3, equal to the depth, and records 7. The result is [1, 3, 5, 7]: 7 comes from the left subtree, where the right one has no level 3.',
             cost: 'Time O(n): each node is visited once. Memory O(h) for the calls on the stack.',
             pitfalls: [
                 'Following only right children misses the deeper levels of the left subtree: “Only a left subtree remains” wants 4 at depth 2.',
@@ -4883,6 +4939,7 @@ function binary_tree_list_right_view_visit($current, $depth, &$values)
     binary_tree_list_right_view_visit($current->left, $depth + 1, $values);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 1, left: {value: 2, left: {value: 4, left: {value: 7, left: null, right: null}, right: null}, right: null}, right: {value: 3, left: {value: 5, left: null, right: null}, right: null}}]},
             {label: 'Search tree with gaps', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Only a left subtree remains', args: [{value: 1, left: {value: 2, left: null, right: {value: 4, left: null, right: null}}, right: {value: 3, left: null, right: null}}]},
             {label: 'One node', args: [{value: 0, left: null, right: null}]},
@@ -4899,12 +4956,16 @@ function binary_tree_list_right_view_visit($current, $depth, &$values)
         fn: 'binary_tree_traverse_zigzag',
         params: ['root'],
         signature: 'function binary_tree_traverse_zigzag(root)',
-        brief: 'Return one array per level, alternating direction from left to right at the root.',
-        rules: ['Skip absent children. Alternate once per completed level, even when a level contains just one node.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree’s values level by level, one array per level: the root’s level from left to right, the next from right to left, and so on, turning at every level.',
+        rules: [
+            'In the example the result is [[1], [3, 2], [4, 5, 6], [8, 7]]: the arrows in the drawing show the way each level is read, and each node is numbered as it is read.',
+            'Skip absent children. Alternate once per completed level, even when a level contains just one node.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 1, left: {value: 2, left: {value: 4, left: null, right: null}, right: {value: 5, left: null, right: null}}, right: {value: 3, left: null, right: {value: 6, left: {value: 7, left: null, right: null}, right: {value: 8, left: null, right: null}}}}}},
+        diagram: 'zigzag',
         explanation: {
             approach: 'Zigzag order is level order in which every other level is read backwards: level 0 left to right, level 1 right to left, level 2 left to right again. The levels are the same as in breadth-first search; only the direction they are read in changes.\n\nSo keep the two jobs apart. First collect the levels with an ordinary BFS: a queue of `{node, depth}`, children added left first, each value appended to `levels[depth]`. Then reverse the arrays at odd depths. The queue has to stay in left-to-right order: reversing the order in which children enter the queue does not reverse the next level but scrambles it.\n\nThe direction alternates by depth, once per level, also when a level has a single node.',
-            example: 'The root 5 has no left child and a right child 8. BFS takes {5, 0}: `levels[0]` is [5], and {8, 1} is added. It takes {8, 1}: `levels[1]` is [8]. Reversing the odd level 1 leaves [8] as it is, a single value. The result is [[5], [8]]. On “Balanced and sparse levels” BFS gives [8], [3, 10], [1, 6, 14], [4, 7, 13], and reversing levels 1 and 3 gives [[8], [10, 3], [1, 6, 14], [13, 7, 4]].',
+            example: 'BFS collects the levels, each from left to right: [1], [2, 3], [4, 5, 6] and [7, 8]. Level 0 stays as it is. Level 1 is odd and reversed: [3, 2]. Level 2 stays [4, 5, 6]: 4 and 5 under 2, then 6 under 3, whose left is empty. Level 3 is reversed: [8, 7]. The result is [[1], [3, 2], [4, 5, 6], [8, 7]].',
             cost: 'Time O(n): BFS once, and each value is moved at most once more by a reverse. Memory O(n) for the queue and the levels.',
             pitfalls: [
                 'Reversing the even levels instead starts the wrong way: the root’s level reads left to right.',
@@ -4972,6 +5033,7 @@ function binary_tree_traverse_zigzag($root)
     return $levels;
 }`,
         cases: [
+            {label: 'The example', args: [{value: 1, left: {value: 2, left: {value: 4, left: null, right: null}, right: {value: 5, left: null, right: null}}, right: {value: 3, left: null, right: {value: 6, left: {value: 7, left: null, right: null}, right: {value: 8, left: null, right: null}}}}]},
             {label: 'Balanced and sparse levels', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Chain with changing direction', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Single level', args: [{value: 0, left: null, right: null}]},
@@ -4988,12 +5050,16 @@ function binary_tree_traverse_zigzag($root)
         fn: 'binary_tree_list_top_view',
         params: ['root'],
         signature: 'function binary_tree_list_top_view(root)',
-        brief: 'Return the shallowest node in each vertical column, from left to right.',
-        rules: ['Left subtracts one and right adds one to the column number. For nodes tied at a depth, take the first in left-to-right breadth-first order.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return what the tree shows seen from above: the highest node of each column, from the leftmost column to the rightmost.',
+        rules: [
+            'The root is in column 0; a left child is one column left of its parent, a right child one right. In the example the result is [1, 3, 5, 8, 6], lit in green in the drawing: 4 is hidden under 5 and 9 under 8, while 6, four levels down, is alone in column 2.',
+            'For nodes tied at a depth in one column, take the first in left-to-right breadth-first order.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 4, left: null, right: {value: 9, left: null, right: {value: 6, left: null, right: null}}}}, right: {value: 8, left: null, right: null}}}},
+        diagram: 'top-view',
         explanation: {
             approach: 'Seen from above, each column shows its highest node, and everything below it in that column is hidden. Columns are numbered as in vertical order: the root is 0, a left child its parent’s column minus 1, a right child plus 1. The result has one value per column, from the leftmost column to the rightmost.\n\nBreadth-first search reaches nodes by depth, and left to right within a depth, so the first node it reaches in a column is the highest one, and of two at the same height the left one, as the rules ask. Run BFS on `{node, column}` and store a value for a column only when the Map has nothing for it yet.\n\nAt the end, sort the column numbers, which can be negative, numerically and read the values out in that order.',
-            example: 'The root 5 has no left child and a right child 8. BFS takes {5, 0}: column 0 is new, so it stores 5, and 5’s children go in, `null` at column -1 and 8 at column 1. The `null` is skipped. {8, 1}: column 1 is new, so it stores 8. The columns 0 and 1 in order give [5, 8]. In “A deeper node can extend past the root”, the node 0, three levels down, is the only node in column -1, so it shows: [0, 9, 4].',
+            example: 'BFS takes {5, 0}: column 0 is new, so it stores 5, and 3 goes in with column -1, 8 with column 1. 3 and 8 store their columns, new too. Then 1 starts column -2, and 4 lands in column 0, taken by 5: it is hidden. 9, 4’s right child, lands in column 1, taken by 8. 6, 9’s right child, lands in column 2, new: it is stored, though it is the deepest node of the tree. The columns -2 to 2 in order give [1, 3, 5, 8, 6].',
             cost: 'Time O(n + c log c), c the number of columns: BFS visits each node once, and only the keys are sorted. Memory O(n) for the queue.',
             pitfalls: [
                 'A depth-first walk that keeps the first value per column can reach a deep node of the left subtree before a shallow node of the right subtree in the same column, and show the wrong one.',
@@ -5052,6 +5118,7 @@ function binary_tree_list_top_view($root)
     return array_values($value_by_column);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 5, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 4, left: null, right: {value: 9, left: null, right: {value: 6, left: null, right: null}}}}, right: {value: 8, left: null, right: null}}]},
             {label: 'Shallower keys hide descendants', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'A deeper node can extend past the root', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Single node', args: [{value: 0, left: null, right: null}]},
@@ -5255,12 +5322,16 @@ function binary_tree_traverse_morris($root)
         fn: 'binary_tree_traverse_boundary',
         params: ['root'],
         signature: 'function binary_tree_traverse_boundary(root)',
-        brief: 'Return the counterclockwise boundary starting at the root.',
-        rules: ['After the root, list the left boundary without leaves, all leaves left to right, then the right boundary without leaves from bottom to top. A missing side has no boundary. List each node once.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree’s outer boundary, counterclockwise from the root: down the left edge, along the leaves from left to right, and up the right edge.',
+        rules: [
+            'In the example the result is [1, 2, 4, 7, 8, 9, 10, 6, 3], each node numbered in the drawing in that order: the left edge 2, the leaves 4, 7, 8, 9 and 10, then the right edge 3 and 6 from the bottom up; 5, inside, is left out.',
+            'An edge stops before its leaf, which comes with the leaves, and goes on to the other child where its own side is empty. A missing side has no edge. List each node once.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 1, left: {value: 2, left: {value: 4, left: null, right: null}, right: {value: 5, left: {value: 7, left: null, right: null}, right: {value: 8, left: null, right: null}}}, right: {value: 3, left: null, right: {value: 6, left: {value: 9, left: null, right: null}, right: {value: 10, left: null, right: null}}}}}},
+        diagram: 'boundary',
         explanation: {
             approach: 'The boundary, read counterclockwise from the root, has three parts after the root: the left edge going down, the leaves from left to right along the bottom, and the right edge coming back up. The two edges leave out their leaves, since the bottom part lists every leaf, and that is how each node is listed once.\n\nThe left edge starts at `root.left` and at each node steps to the left child, or to the right child when there is no left child, and stops at a leaf: it is the outermost path on that side. The right edge is the same with the sides swapped, from `root.right`, collected top-down and then reversed to read bottom-up. If the root has no left child there is no left edge at all, and the same on the right.\n\nThe leaves come from a plain depth-first walk, left before right, of `root.left` and `root.right`, pushing a node when it has no children. The walk starts below the root, so a root with no children is listed once, as the root, and not again as a leaf.',
-            example: 'The root 5 has no left child and a right child 8. The output starts as [5]. The left edge starts at 5’s left, `null`, and is empty. The right edge starts at 8, but 8 is a leaf, so it is empty too. The leaves below 5 are [8]. So the result is [5, 8]. On the 8, 3, 10 tree of the first test the parts are [8], the left edge [3], the leaves [1, 4, 7, 13], and the right edge [10, 14] reversed to [14, 10]: [8, 3, 1, 4, 7, 13, 14, 10].',
+            example: 'The output starts as [1]. The left edge starts at 2, not a leaf, so 2 is taken; it goes on to 2’s left, 4, a leaf, and stops: [2]. The leaves below the root, from left to right, are 4, then 7 and 8 under 5, then 9 and 10 under 6. The right edge starts at 3, not a leaf, so 3 is taken; it goes on to 3’s right, 6, taken too, and stops at 10, a leaf: [3, 6], added from the bottom up, 6 then 3. The result is [1, 2, 4, 7, 8, 9, 10, 6, 3]: 5, neither on an edge nor a leaf, is left out.',
             cost: 'Time O(n): the leaf walk visits each node once, and each edge is at most h long. Memory O(h) for the walk and the two edges.',
             pitfalls: [
                 'Keeping the leaf at the end of an edge lists it twice, once on the edge and once among the leaves.',
@@ -5358,6 +5429,7 @@ function binary_tree_traverse_boundary_is_leaf($current)
     return ($current->left === null) && ($current->right === null);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 1, left: {value: 2, left: {value: 4, left: null, right: null}, right: {value: 5, left: {value: 7, left: null, right: null}, right: {value: 8, left: null, right: null}}}, right: {value: 3, left: null, right: {value: 6, left: {value: 9, left: null, right: null}, right: {value: 10, left: null, right: null}}}}]},
             {label: 'Left boundary, leaves, then reversed right boundary', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Right-only root', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Left-only chain', args: [{value: 3, left: {value: 2, left: {value: 1, left: null, right: null}, right: null}, right: null}]},
@@ -6047,12 +6119,16 @@ function fs_rename_entry_child($directory, $name)
         fn: 'avl_rotate_left',
         params: ['root'],
         signature: 'function avl_rotate_left(root)',
-        brief: 'Rotate left around the root of a binary search subtree.',
-        rules: ['If there is no right child, return the tree as it is. Keep the input unchanged.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Rotate the tree left at its root: its right child, the pivot, rises into the root’s place, the old root drops to the pivot’s left, and the keys keep their left-to-right order.',
+        rules: [
+            'In the example the pivot 6 rises and 2 drops to its left; B, 6’s left subtree, 4 with 3 and 5, moves over to 2’s right, as the drawing shows before and after. If there is no right child, return the tree as it is.',
+            'Keep the input unchanged.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 2, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: {value: 3, left: null, right: null}, right: {value: 5, left: null, right: null}}, right: {value: 8, left: null, right: null}}}}},
+        diagram: 'rotate-left',
         explanation: {
             approach: 'A rotation moves nodes up and down without changing their left-to-right order, so a binary search tree stays a search tree. A left rotation lifts the right child, the pivot, into the root’s place and drops the old root to the pivot’s left.\n\nCall the old root x and the pivot y, with A the left subtree of x, and B and C the left and right subtrees of y. In order, the keys go A, x, B, y, C. After the rotation y is on top, with x on its left and C still on its right, and x keeps A on its left. B, the keys between x and y, is the one subtree that moves: it was y’s left subtree and becomes x’s right one, the only place left between x and y. The inorder sequence is still A, x, B, y, C.\n\nOnly x and y change, so to keep the input unchanged make two new nodes for them and share A, B and C as they are. Without a right child there is no pivot, and the tree comes back as it is; so does the empty tree.',
-            example: 'The root 5 has the right child 8, so 8 is the pivot. Here A, B and C are all `null`: 5 has no left child, and 8 has no children. The new 5 gets A on its left and B on its right, both `null`; the new 8 gets the new 5 on its left and C, `null`, on its right. The result is 8 with the left child 5, and the inorder sequence is 5, 8 before and after.',
+            example: 'The root 2 has the right child 6, so 6 is the pivot. A is 2’s left subtree, 1; B is 6’s left subtree, 4 with 3 and 5; C is 6’s right subtree, 8. The new 2 gets A, 1, on its left and B, 4, on its right; the new 6 gets the new 2 on its left and C, 8, on its right. The result is 6 with the children 2 and 8, and the inorder is 1, 2, 3, 4, 5, 6, 8 before and after.',
             cost: 'Time and memory O(1): two new nodes, whatever the size of the subtrees, which are shared, not copied.',
             pitfalls: [
                 'Forgetting B, the pivot’s left subtree, drops its keys from the tree: when 10 has the right child 30 and 30 the left child 20, the node 20 has to end up as the right child of 10.',
@@ -6091,6 +6167,7 @@ function avl_rotate_left($root)
     return (object) ['value' => $pivot->value, 'left' => $left, 'right' => $pivot->right];
 }`,
         cases: [
+            {label: 'The example', args: [{value: 2, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: {value: 3, left: null, right: null}, right: {value: 5, left: null, right: null}}, right: {value: 8, left: null, right: null}}}]},
             {label: 'Preserve the middle subtree', args: [{value: 10, left: {value: 5, left: null, right: null}, right: {value: 30, left: {value: 20, left: null, right: null}, right: {value: 40, left: null, right: null}}}]},
             {label: 'No middle subtree', args: [{value: 1, left: null, right: {value: 2, left: null, right: null}}]},
             {label: 'No right pivot', args: [{value: 2, left: {value: 1, left: null, right: null}, right: null}]},
@@ -6105,12 +6182,16 @@ function avl_rotate_left($root)
         fn: 'avl_rotate_right',
         params: ['root'],
         signature: 'function avl_rotate_right(root)',
-        brief: 'Rotate right around the root of a binary search subtree.',
-        rules: ['If there is no left child, return the tree as it is. Keep the input unchanged.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Rotate the tree right at its root: its left child, the pivot, rises into the root’s place, the old root drops to the pivot’s right, and the keys keep their left-to-right order.',
+        rules: [
+            'In the example the pivot 2 rises and 6 drops to its right; B, 2’s right subtree, 4 with 3 and 5, moves over to 6’s left, as the drawing shows before and after. If there is no left child, return the tree as it is.',
+            'Keep the input unchanged.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 6, left: {value: 2, left: {value: 1, left: null, right: null}, right: {value: 4, left: {value: 3, left: null, right: null}, right: {value: 5, left: null, right: null}}}, right: {value: 8, left: null, right: null}}}},
+        diagram: 'rotate-right',
         explanation: {
             approach: 'A right rotation is the mirror of the left one: the left child, the pivot, rises into the root’s place, and the old root drops to the pivot’s right. It moves nodes up and down without changing their left-to-right order, so a binary search tree stays a search tree.\n\nCall the old root y and the pivot x, with A and B the left and right subtrees of x, and C the right subtree of y. In order, the keys go A, x, B, y, C. After the rotation x is on top, with A still on its left and y on its right; y keeps C on its right and takes B on its left, since B holds the keys between x and y. The inorder sequence stays A, x, B, y, C.\n\nOnly x and y change: make two new nodes for them and share A, B and C, which keeps the input unchanged. Without a left child there is no pivot, and the tree comes back as it is; so does the empty tree.',
-            example: 'The root 5 has no left child, so there is no pivot to lift, and the tree comes back as it is: 5 with the right child 8. The mirror tree, 8 with the left child 5, does rotate: 5 is the pivot, the new 8 takes the pivot’s right subtree, `null`, as its left, and the result is 5 with the right child 8.',
+            example: 'The root 6 has the left child 2, so 2 is the pivot. A is 2’s left subtree, 1; B is 2’s right subtree, 4 with 3 and 5; C is 6’s right subtree, 8. The new 6 gets B, 4, on its left and C, 8, on its right; the new 2 keeps A, 1, on its left and takes the new 6 on its right. The result is 2 with the children 1 and 6, and the inorder is 1, 2, 3, 4, 5, 6, 8 before and after.',
             cost: 'Time and memory O(1): two new nodes; the subtrees are shared, not copied.',
             pitfalls: [
                 'Forgetting B, the pivot’s right subtree, drops its keys: when 30 has the left child 10 and 10 the right child 20, the node 20 has to end up as the left child of 30.',
@@ -6149,6 +6230,7 @@ function avl_rotate_right($root)
     return (object) ['value' => $pivot->value, 'left' => $pivot->left, 'right' => $right];
 }`,
         cases: [
+            {label: 'The example', args: [{value: 6, left: {value: 2, left: {value: 1, left: null, right: null}, right: {value: 4, left: {value: 3, left: null, right: null}, right: {value: 5, left: null, right: null}}}, right: {value: 8, left: null, right: null}}]},
             {label: 'Preserve the middle subtree', args: [{value: 30, left: {value: 10, left: {value: 5, left: null, right: null}, right: {value: 20, left: null, right: null}}, right: {value: 40, left: null, right: null}}]},
             {label: 'No middle subtree', args: [{value: 2, left: {value: 1, left: null, right: null}, right: null}]},
             {label: 'No left pivot', args: [{value: 2, left: null, right: {value: 3, left: null, right: null}}]},
@@ -6163,12 +6245,16 @@ function avl_rotate_right($root)
         fn: 'avl_balance_root',
         params: ['root'],
         signature: 'function avl_balance_root(root)',
-        brief: 'Rebalance a BST whose two child subtrees are AVL trees and whose root imbalance is at most two.',
-        rules: ['Use the appropriate single or double rotation. When the root is already balanced, return the tree as it is. Keep the input unchanged.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Rebalance a search tree whose two child subtrees are AVL trees and whose root is off by 2 at most: with one rotation when the taller child leans its own way, with two when it leans inside.',
+        rules: [
+            'In the example the root 8 is +2, its left side 3 levels tall and its right side 1, and its left child 3 leans −1, inside: the left-right case. 3 rotates left, then 8 rotates right, and 5, the inner grandchild, rises to the top, as the drawing shows.',
+            'When the root is already balanced, within 1, return the tree as it is. Keep the input unchanged.',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 5, left: {value: 4, left: null, right: null}, right: {value: 6, left: null, right: null}}}, right: {value: 10, left: null, right: null}}}},
+        diagram: 'rebalance',
         explanation: {
             approach: 'An AVL tree keeps the heights of the two subtrees of every node within 1 of each other. Here both subtrees of the root are AVL trees already, and only the root may be off, by 2 at most. Measure it: balance = height(left) − height(right), with `null` of height 0 and a leaf of height 1. From −1 to 1 the tree is balanced and comes back as it is.\n\nAt 2 the left side is too tall, and a right rotation lifts it by one level, but only when the extra height is on the outside, in the left child’s left subtree: the left-left case. When it is on the inside, in the left child’s right subtree (left-right), a right rotation just carries it over to the other side. So first rotate the left child left, which brings the tall part outside, then rotate the root right: a double rotation. At −2 everything is mirrored: right-right takes one left rotation; right-left takes a right rotation of the right child, then a left rotation of the root.\n\nThe double rotation is only for a child strictly taller inside; when the heavy child is even, the single rotation is the one that works. Every rotation keeps the inorder sequence, so the result is still a search tree. To keep the input unchanged, rotate copies of the nodes.',
-            example: 'The root 5 has no left child, height 0, and the right child 8, a leaf of height 1. The balance is 0 − 1 = −1, within the limit, so the tree comes back as it is. Had 8 a left child 7, the balance would be −2 with the tall part inside, the right-left case: 8 rotates right, giving 7 with the right child 8, then 5 rotates left, and 7 is the new root with the children 5 and 8.',
+            example: 'The balance of 8 is height(3) − height(10) = 3 − 1 = 2: too tall on the left. Its left child 3 has the balance 1 − 2 = −1: its taller side is the inner one, 5 with 4 and 6, so one right rotation at 8 would only carry 5 over to the other side. First 3 rotates left: 5 rises, and 3 drops to its left and takes 4, 5’s left child, as its right. Then 8 rotates right: 5 rises to the top, and 8 drops to its right and takes 6, 5’s right child, as its left. The result is 5 with the children 3 and 8, 3 with 1 and 4, 8 with 6 and 10; every node is balanced, and the inorder stays 1, 3, 4, 5, 6, 8, 10.',
             cost: 'Time O(n) to measure the heights by walking the subtrees, since the nodes do not store them; the rotations are O(1). Memory O(h) for the height recursion. An AVL tree that stores each node’s height, or its balance factor, checks the root in O(1).',
             pitfalls: [
                 'Rotating the root right in the left-right case leaves it off by 2 the other way: the inside subtree just crosses over with the pivot.',
@@ -6270,6 +6356,7 @@ function avl_balance_root_rotate_right($current)
     return (object) [...(array) $pivot, 'right' => $right];
 }`,
         cases: [
+            {label: 'The example', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 5, left: {value: 4, left: null, right: null}, right: {value: 6, left: null, right: null}}}, right: {value: 10, left: null, right: null}}]},
             {label: 'Left-left case', args: [{value: 30, left: {value: 20, left: {value: 10, left: null, right: null}, right: null}, right: null}]},
             {label: 'Right-right case', args: [{value: 10, left: null, right: {value: 20, left: null, right: {value: 30, left: null, right: null}}}]},
             {label: 'Left-right case', args: [{value: 30, left: {value: 10, left: null, right: {value: 20, left: null, right: null}}, right: null}]},

@@ -42,7 +42,24 @@ in a row under the tree, and the threads
 the walk sets for a while dashed in orange, from the last node of each
 left subtree up to the node above it. Preorder, inorder, postorder and
 reverse inorder draw theirs the same way, each node numbered as the
-traversal takes it, the result in green under the tree. **Tests** previews
+traversal takes it, the result in green under the tree. Level order,
+zigzag and the left and right views draw a band for each level: level
+order and zigzag number the nodes as they are read, an arrow beside each
+band for its way; a view lights the first or last node of each level,
+seen from its side. Top view by column draws its trees on columns too,
+the shallowest node of each column marked from above, and Vertical order
+traversal lists each column's nodes under it; Diagonal order traversal
+sets each right child one step down and right of its parent, so that each
+diagonal is a slanted band of a colour of its own, its values in a row
+under the tree.
+Invert a binary tree and the AVL rotations draw the tree before and after
+the change, side by side, each node in the same colour on both sides: the
+root, the pivot that rises and the subtree that changes parent. The
+checks draw what they check: Check height balance each node's height and
+the nodes off balance in red, Check mirror symmetry the mirror line and
+each pair joined across it, Validate a search tree the range each value
+must fall in, Find the diameter the longest path in green; Traverse the
+outer boundary numbers the boundary in its order. **Tests** previews
 one test: the examples, the first three tests, then the others, each a
 numbered chip in the colour of its result; the one picked shows the value
 expected beside the one returned, then the tree it starts from.
