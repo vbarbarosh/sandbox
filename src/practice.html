@@ -1294,6 +1294,13 @@
         color: var(--muted);
     }
 
+    /* the PHP runner works unseen: a browser extension that restyles a page's iframes once showed it over the top
+       right of the page, where it took the clicks; whatever its inline style says, it takes no room and no click */
+    .php-runner {
+        display: none !important;
+        pointer-events: none !important;
+    }
+
     .drop-veil {
         position: fixed;
         inset: 0;
@@ -2349,7 +2356,7 @@ function php_runner_start()
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.setAttribute('title', 'PHP runner');
-    frame.style.display = 'none';
+    frame.className = 'php-runner';
     frame.srcdoc = `<!doctype html><meta charset="utf-8"><${'script'}>(${php_runner_main.toString()})(${JSON.stringify(worker_src)});</${'script'}>`;
     document.body.appendChild(frame);
     php_runner = {frame, is_ready: false, pending: null, limit_timer: 0};
