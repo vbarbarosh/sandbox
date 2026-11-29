@@ -28,7 +28,12 @@ move it too, a double click puts it back in the middle, and each browser
 keeps its own. Neither panel gets narrower than 300 px; under 1100 px the
 panels stack, the editor on top, with no bar. **Topics** above them goes
 back to every topic. **Task** states the task and its input, draws the
-input's tree under it, and gives hints one at a time. **Tests** previews
+input's tree under it, and gives hints one at a time. A task about the
+columns of a tree, Bottom view by column, draws its example on them
+instead, right under the task's first line: a band for each column, its
+number on top and the depth of each row beside it, the deepest node of
+each column in green with an arrow from below to its value; the
+Explanation draws it again over the example it traces. **Tests** previews
 one test: the examples, the first three tests, then the others, each a
 numbered chip in the colour of its result; the one picked shows the value
 expected beside the one returned, then the tree it starts from.

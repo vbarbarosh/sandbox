@@ -701,6 +701,11 @@
         margin-bottom: 0;
     }
 
+    #topic-explanation .diagram {
+        max-height: 420px;
+        margin: 4px 0 10px;
+    }
+
     .explain-part {
         margin-top: 12px;
     }
@@ -3087,7 +3092,10 @@ function refresh_topic()
     ].join('');
     const drawn = Object.values(topic.input.example).find(v => is_tree_root(v) || (Array.isArray(v) && v.length && v.every(is_tree_root)));
     document.getElementById('task-side').hidden = !drawn;
-    document.getElementById('task-diagram').innerHTML = drawn ? render_diagram(drawn, null) : '';
+    document.getElementById('task-diagram').innerHTML = drawn ? render_example_diagram(topic, drawn) : '';
+    /* a task about the columns of a tree shows them first, right under its brief; the others draw the example after it */
+    const after_drawing = (topic.diagram === 'columns') ? document.getElementById('topic-task') : document.getElementById('topic-hints').parentNode;
+    document.getElementById('pane-task').insertBefore(document.getElementById('task-side'), after_drawing);
     refresh_explanation();
     refresh_hints();
     refresh_solution();
@@ -3100,7 +3108,8 @@ function refresh_explanation()
     const topic = topic_find_active();
     const explanation = topic.explanation;
     const html = explanation.approach.split(/\n\n+/).map(v => `<p>${render_text(v)}</p>`);
-    html.push(`<div class="example"><span class="example-label">On the example</span>${render_text(explanation.example)}</div>`);
+    const columns_html = (topic.diagram === 'columns') ? render_column_diagram(topic.input.example.root) : '';
+    html.push(`<div class="example"><span class="example-label">On the example</span>${columns_html}${render_text(explanation.example)}</div>`);
     if (explanation.cost) {
         html.push(`<div class="explain-part"><span class="example-label">Cost</span>${render_text(explanation.cost)}</div>`);
     }
@@ -3830,6 +3839,106 @@ function render_diagram(root, highlight_uid, marks)
         placed.x = (placed_children[0].x + placed_children[placed_children.length - 1].x)/2;
         return placed;
     }
+}
+
+/* a topic on columns draws its example on them; every other one as a tidy tree */
+function render_example_diagram(topic, root)
+{
+    if (topic.diagram === 'columns') {
+        return render_column_diagram(root);
+    }
+    return render_diagram(root, null);
+}
+
+/* a binary tree on its columns: the root in column 0, a left child one column left of its parent, a right child one
+   right; the deepest node of each column, the last one breadth-first, is marked, and its value stands under the column */
+function render_column_diagram(root)
+{
+    let i = 0;
+
+    const placed = [];
+    const queue = [{node: root, column: 0, depth: 0, parent: null}];
+    while (i < queue.length) {
+        const item = queue[i++];
+        if (!is_object(item.node)) {
+            continue;
+        }
+        placed.push(item);
+        queue.push({node: item.node.left, column: item.column - 1, depth: item.depth + 1, parent: item});
+        queue.push({node: item.node.right, column: item.column + 1, depth: item.depth + 1, parent: item});
+    }
+    if (!placed.length) {
+        return '';
+    }
+
+    const deepest_by_column = new Map();
+    const items_by_cell = new Map();
+    for (const item of placed) {
+        const cell = `${item.column} ${item.depth}`;
+        deepest_by_column.set(item.column, item);
+        if (!items_by_cell.has(cell)) {
+            items_by_cell.set(cell, []);
+        }
+        items_by_cell.get(cell).push(item);
+    }
+
+    const columns = [...deepest_by_column.keys()].sort((a, b) => a - b);
+    const cells = [...items_by_cell.values()];
+    const node_r = Math.max(16, ...placed.map(v => 4*label_of(v.node).length + 8));
+    const step_x = Math.max(64, Math.max(...cells.map(v => v.length))*(2*node_r + 6) + 14);
+    const step_y = 58;
+    const pad = 10;
+    const gutter = 96;
+    const head = 28;
+    const depth_max = Math.max(...placed.map(v => v.depth));
+    const top_y = pad + head + node_r;
+    const foot_y = top_y + depth_max*step_y + node_r + 40;
+    const width = gutter + columns.length*step_x + 2*pad;
+    const height = foot_y + 14 + pad;
+    const x_by_item = new Map();
+    for (const cell of cells) {
+        for (let k = 0, end = cell.length; k < end; ++k) {
+            const center = pad + gutter + (cell[k].column - columns[0] + 0.5)*step_x;
+            x_by_item.set(cell[k], center + (k - (end - 1)/2)*(2*node_r + 6));
+        }
+    }
+
+    const bands = [];
+    const edges = [];
+    const shapes = [];
+    const label_x = pad + gutter - 10;
+    bands.push(`<text x="${label_x}" y="${pad + 17}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="var(--muted)">column</text>`);
+    for (let depth = 0; depth <= depth_max; ++depth) {
+        bands.push(`<text x="${label_x}" y="${top_y + 4 + depth*step_y}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="var(--muted)">depth ${depth}</text>`);
+    }
+    bands.push(`<text x="${label_x}" y="${foot_y + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--ok)">seen from below</text>`);
+    for (const column of columns) {
+        const left = pad + gutter + (column - columns[0])*step_x;
+        const deepest = deepest_by_column.get(column);
+        bands.push(`<rect x="${left + 3}" y="${pad}" width="${step_x - 6}" height="${height - 2*pad}" rx="6" fill="var(--node)" fill-opacity="0.5" stroke="var(--line)"/>`);
+        bands.push(`<text x="${left + step_x/2}" y="${pad + 17}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="12" fill="var(--muted)">${column}</text>`);
+        shapes.push(`<text x="${left + step_x/2}" y="${foot_y + 5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="14" font-weight="600" fill="var(--ok)">${esc(label_of(deepest.node))}</text>`);
+    }
+    for (const item of placed) {
+        const x = x_by_item.get(item);
+        const y = top_y + item.depth*step_y;
+        const is_deepest = (deepest_by_column.get(item.column) === item);
+        if (item.parent) {
+            const px = x_by_item.get(item.parent);
+            const py = top_y + item.parent.depth*step_y;
+            edges.push(`<line x1="${px}" y1="${py}" x2="${x}" y2="${y}" stroke="var(--edge)" stroke-width="1.5"/>`);
+        }
+        if (is_deepest) {
+            const center = pad + gutter + (item.column - columns[0] + 0.5)*step_x;
+            edges.push(`<line x1="${center}" y1="${foot_y - 12}" x2="${x}" y2="${y + node_r + 6}" stroke="var(--ok)" stroke-width="1.5" stroke-dasharray="3 3"/>`);
+            edges.push(`<path d="M ${x - 5} ${y + node_r + 9} L ${x} ${y + node_r + 2} L ${x + 5} ${y + node_r + 9} Z" fill="var(--ok)"/>`);
+        }
+        const fill = is_deepest ? 'var(--ok-soft)' : 'var(--node)';
+        const stroke = is_deepest ? 'var(--ok)' : 'var(--line-strong)';
+        shapes.push(`<circle cx="${x}" cy="${y}" r="${node_r}" fill="${fill}" stroke="${stroke}" stroke-width="${is_deepest ? 2 : 1.5}"/><text x="${x}" y="${y + 4.5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="13" font-weight="600" fill="var(--ink)">${esc(label_of(item.node))}</text>`);
+    }
+    const values = columns.map(v => label_of(deepest_by_column.get(v).node));
+    return `<div class="diagram"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${bands.join('')}${edges.join('')}${shapes.join('')}</svg><div class="diagram-note">Columns ${columns[0]} to ${columns[columns.length - 1]}, from left to right. Seen from below, each one shows its deepest node, in green: [${esc(values.join(', '))}].</div></div>`;
 }
 
 /* a binary node shows both branches when it has one: the empty side is a dot; a value typed where a node goes is a leaf */

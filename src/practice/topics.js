@@ -17,6 +17,8 @@
    when a topic has it, is how long the attempt on one case may run, once its reference has, in place of 4 s.
    `explanation` says how it is solved: `approach` in paragraphs split by a blank line, `example` the input example
    traced, `cost` in time and memory, `pitfalls` the usual mistakes; `sources` are pages to read more, {title, url}.
+   `diagram: "columns"` draws the binary tree of `input.example` on its columns, a left child one column left of its
+   parent and a right child one right, the deepest node of each column marked; the other topics draw it as a tidy tree.
    A string in `input.example` is shown as it is written: a string param carries its own quotes there. */
 const PRACTICE_GROUPS = ['Fundamentals', 'Walks', 'Search', 'Transformations', 'Editing in place', 'Tree and flat data', 'Parent links', 'Binary trees', 'Binary traversal', 'File systems', 'AVL trees', 'Red-black trees', 'B-trees', 'Arrays', 'MongoDB'];
 
@@ -5042,23 +5044,31 @@ function binary_tree_list_top_view($root)
         fn: 'binary_tree_list_bottom_view',
         params: ['root'],
         signature: 'function binary_tree_list_bottom_view(root)',
-        brief: 'Return the deepest node in each vertical column, from left to right.',
-        rules: ['For nodes tied at the same depth, take the last in left-to-right breadth-first order.'],
-        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 5, left: null, right: {value: 8, left: null, right: null}}}},
+        brief: 'Return the tree as seen from below: the value of the deepest node in each column, from the leftmost column to the rightmost.',
+        rules: [
+            'A column is a node’s place from left to right: the root is in column 0, a left child in its parent’s column minus 1, a right child in its parent’s column plus 1. Nodes of different branches can share a column: in the example, 5, the right child of 2, is in column -1 + 1 = 0, right under the root 1.',
+            'Each column gives one value, its deepest node, the farthest from the root: seen from below, it hides the nodes above it.',
+            'When two nodes are deepest in a column at the same depth, take the right one, the later in left-to-right breadth-first order. An empty tree gives [].',
+        ],
+        input: {text: 'A node stores a numeric value and explicit left and right branches. Use null for each absent branch. The left and right positions matter even if one side is empty.', example: {root: {value: 1, left: {value: 2, left: {value: 4, left: null, right: null}, right: {value: 5, left: {value: 7, left: null, right: null}, right: {value: 8, left: null, right: null}}}, right: {value: 3, left: null, right: {value: 6, left: null, right: null}}}}},
+        diagram: 'columns',
         explanation: {
-            approach: 'Seen from below, each column shows its lowest node. Columns are numbered as in vertical order, and the result has one value per column from left to right. When two nodes share the lowest depth in a column, the rules pick the later one in left-to-right BFS order, the one further right.\n\nBFS reaches nodes depth by depth, and left to right inside a depth. So if every visit overwrites its column’s entry, `value_by_column.set(column, value)`, the entry left at the end is the last node BFS reached in that column: the deepest, and of the deepest the rightmost. It is the top view with “first wins” turned into “last wins”.\n\nAt the end, sort the column numbers numerically and read the values out.',
-            example: 'The root 5 has no left child and a right child 8. BFS takes {5, 0} and sets column 0 to 5, then {8, 1} and sets column 1 to 8. No other node reaches columns 0 or 1, so the result is [5, 8], the same as the top view of this tree. In “Equal-depth nodes with different values”, 9 and 3 are both in column 0 at depth 2; BFS reaches 3 last, so column 0 shows 3: [2, 3, 4].',
-            cost: 'Time O(n + c log c), c the number of columns: BFS visits each node once, and only the keys are sorted. Memory O(n) for the queue.',
+            approach: 'First put every node in a column. The root is in column 0; a step down to a left child moves one column left, a step down to a right child one column right. So a node’s column is the number of right steps on its path from the root minus the number of left steps. Drawn this way, nodes of different branches stand in the same column: in the example, 5 is reached by left, then right, so it is in column 0, right under the root.\n\nThen look at the drawing from below. Each column shows only its lowest node; the nodes above it are hidden behind it. The answer is those lowest nodes, one per column, read from the leftmost column to the rightmost. Seen from above instead, each column would show its highest node: that is the top view.\n\nTo find them, walk the tree breadth-first and carry each node’s column with it, in a queue of `{node, column}`. Breadth-first search takes the nodes level by level, from the top down, so every later visit to a column is at least as deep as the earlier ones. Write each node into a Map under its column, `value_by_column.set(column, node.value)`, over whatever was there: when the walk ends, each column holds the last node the walk reached in it, its deepest. Of two deepest at the same depth the walk reaches the right one later, so it is the one kept, as the rules ask.\n\nThe Map holds the columns in the order they were first reached, and those on the left are negative. Sort the column numbers, `(a, b) => a - b`, and read the values out in that order.',
+            example: 'The root 1 is in column 0. Its children: 2 in column -1 and 3 in column 1. Below them, 4 is in -2, 5 in -1 + 1 = 0 and 6 in 1 + 1 = 2. At the bottom, 7 is in 0 - 1 = -1 and 8 in 0 + 1 = 1. The walk visits 1, 2, 3, 4, 5, 6, 7, 8 and overwrites as it goes: column 0 holds 1, then 5; column -1 holds 2, then 7; column 1 holds 3, then 8; columns -2 and 2 get 4 and 6 once. Read from -2 to 2, that is [4, 7, 5, 8, 6]. Note 8: it hangs in the left half of the tree, yet it is in column 1, under 3, and hides 3 from below.',
+            cost: 'Time O(n + c log c), c the number of columns: BFS visits each node once, and only the column numbers are sorted. Memory O(n) for the queue.',
             pitfalls: [
-                'A depth-first walk that overwrites by visit order keeps the node it reached last, which need not be the deepest; compare depths if you walk depth-first.',
+                'Collecting the leaves is not the bottom view. The leaves of the example are 4, 7, 8 and 6, but column 0 shows 5, which has children of its own: they stand in columns -1 and 1, not under it.',
+                'Keeping the first node of each column instead of the last gives the top view, the highest node of each column: [4, 2, 1, 3, 6] for the example.',
+                'A depth-first walk that overwrites keeps the node it reached last, which need not be the deepest: preorder reaches 3 after 8, so column 1 would end with 3. Walking depth-first, keep each column’s depth beside its value and replace it only with a node at least as deep.',
                 'Keeping the first node of a tie instead of the last fails “Farther-right visit breaks a tie”: column 1 has 7 and 13 at depth 3, and 13 must win.',
+                'In JavaScript an array indexed by column loses the left side of the tree, where the columns are negative: `values[-1]` is a property, which no loop over the array sees.',
             ],
         },
         sources: [
             {title: 'Breadth-first search, Wikipedia', url: 'https://en.wikipedia.org/wiki/Breadth-first_search'},
             {title: 'Map, MDN', url: 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map'},
         ],
-        hints: ['Let every later visit to a column replace its previous value.'],
+        hints: ['Give each node its column as you reach it: the root 0, a left child its parent’s column minus 1, a right child plus 1.', 'Walk level by level, breadth-first, and let every later visit to a column replace its value: the last one is the deepest.'],
         observe: 'result',
         check: null,
         is_pure: true,
@@ -5101,6 +5111,7 @@ function binary_tree_list_bottom_view($root)
     return array_values($value_by_column);
 }`,
         cases: [
+            {label: 'The example', args: [{value: 1, left: {value: 2, left: {value: 4, left: null, right: null}, right: {value: 5, left: {value: 7, left: null, right: null}, right: {value: 8, left: null, right: null}}}, right: {value: 3, left: null, right: {value: 6, left: null, right: null}}}]},
             {label: 'Farther-right visit breaks a tie', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Right-only start', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Equal-depth nodes with different values', args: [{value: 1, left: {value: 2, left: null, right: {value: 9, left: null, right: null}}, right: {value: 4, left: {value: 3, left: null, right: null}, right: null}}]},
