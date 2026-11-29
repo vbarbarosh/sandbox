@@ -36,8 +36,9 @@ each column in green with an arrow from below to its value; the
 Explanation draws it again over the example it traces, and Tests draws
 each test's tree, and your input's, the same way, the walk of your code
 on it too. Morris inorder traversal draws its trees for their inorder the
-same way: each node in a band of its own, so the nodes read from left to
-right give the inorder, the result in green under them, and the threads
+same way, with no bands: each node a step right of the one before it, so
+the nodes read from left to right give the inorder, the result in green
+in a row under the tree, and the threads
 the walk sets for a while dashed in orange, from the last node of each
 left subtree up to the node above it. **Tests** previews
 one test: the examples, the first three tests, then the others, each a

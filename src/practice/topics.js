@@ -19,8 +19,8 @@
    traced, `cost` in time and memory, `pitfalls` the usual mistakes; `sources` are pages to read more, {title, url}.
    `diagram: "columns"` draws the topic's binary trees, of `input.example` and of each test, on their columns, a left
    child one column left of its parent and a right child one right, the deepest node of each column marked.
-   `diagram: "threads"` draws them for inorder, each node in a column of its own so that they read from left to right
-   in inorder, the threads of Morris traversal dashed, the values in that order under the tree. The other topics draw
+   `diagram: "threads"` draws them for inorder, each node a step right of the one before it so that they read from left
+   to right in inorder, the threads of Morris traversal dashed, the values in that order under the tree. The other topics draw
    them as tidy trees.
    A string in `input.example` is shown as it is written: a string param carries its own quotes there. */
 const PRACTICE_GROUPS = ['Fundamentals', 'Walks', 'Search', 'Transformations', 'Editing in place', 'Tree and flat data', 'Parent links', 'Binary trees', 'Binary traversal', 'File systems', 'AVL trees', 'Red-black trees', 'B-trees', 'Arrays', 'MongoDB'];
@@ -5135,7 +5135,7 @@ function binary_tree_list_bottom_view($root)
         signature: 'function binary_tree_traverse_morris(root)',
         brief: 'Return the tree’s values in inorder, each node after its whole left subtree and before its right one, with no stack and no recursion: the way back up to a node is a thread, a pointer set in the tree for a while.',
         rules: [
-            'Inorder is the tree read from left to right. Drawn with each node in a column of its own, as in the example, the nodes from left to right give it: [8, 4, 9, 2, 10, 7, 5].',
+            'Inorder is the tree read from left to right: in the example, [8, 4, 9, 2, 10, 7, 5].',
             'Use constant extra space: a few variables, and no stack, no queue, no recursion, no list of nodes. The result array does not count.',
             'The way back is a thread: the last node of a node’s left subtree, its rightmost, has `right` null. Point that `right` at the node (dashed in the drawing), go down the left subtree, and when the walk comes back along the thread, set it to null again. Every pointer must be as it was when you return. An empty tree gives [].',
         ],

@@ -3881,9 +3881,9 @@ function render_topic_tree(root, marks)
     return render_diagram(root, null, marks);
 }
 
-/* a binary tree drawn for its inorder: each node in a column of its own, in inorder, so the nodes read from left to
-   right are the inorder; dashed, the threads Morris traversal sets for a while, from the last node of each left
-   subtree up to the node above it; under the tree, the values in that order, the result.
+/* a binary tree drawn for its inorder: each node a step right of the one before it in inorder, so the nodes read from
+   left to right are the inorder; dashed, the threads Morris traversal sets for a while, from the last node of each left
+   subtree up to the node above it; under the tree, the values in that order, the result, side by side in a row.
    marks, when given, are a walk's, as render_diagram takes them: each node by its place in preorder */
 function render_thread_diagram(root, marks)
 {
@@ -3908,20 +3908,24 @@ function render_thread_diagram(root, marks)
     const depth_max = Math.max(...placed.map(v => v.depth));
     const cell_y = top_y + depth_max*step_y + node_r + 26;
     const cell_h = 28;
-    const width = gutter + placed.length*step_x + 2*pad;
+    const cell_gap = 6;
+    const cell_widths = placed.map(v => Math.max(30, 9*label_of(v.node).length + 14));
+    const cells_width = cell_widths.reduce((sum, v) => sum + v + cell_gap, -cell_gap);
+    const width = gutter + Math.max(placed.length*step_x, cells_width) + 2*pad;
     const height = cell_y + cell_h + pad;
-    const bands = [];
+    const labels = [];
     const edges = [];
     const threads = [];
     const shapes = [];
-    for (const item of placed) {
-        const left = pad + gutter + item.x*step_x;
-        bands.push(`<rect x="${left + 3}" y="${pad}" width="${step_x - 6}" height="${height - 2*pad}" rx="6" fill="var(--node)" fill-opacity="0.5" stroke="var(--line)"/>`);
-        shapes.push(`<rect x="${left + 6}" y="${cell_y}" width="${step_x - 12}" height="${cell_h}" rx="4" fill="var(--ok-soft)" stroke="var(--ok)"/><text x="${left + step_x/2}" y="${cell_y + 18.5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="13" font-weight="600" fill="var(--ok)">${esc(label_of(item.node))}</text>`);
+    /* the result is a row of its own, its cells side by side from the left, not one under each node */
+    let cell_x = pad + gutter;
+    for (let i = 0, end = placed.length; i < end; ++i) {
+        shapes.push(`<rect x="${cell_x}" y="${cell_y}" width="${cell_widths[i]}" height="${cell_h}" rx="4" fill="var(--ok-soft)" stroke="var(--ok)"/><text x="${cell_x + cell_widths[i]/2}" y="${cell_y + 18.5}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="13" font-weight="600" fill="var(--ok)">${esc(label_of(placed[i].node))}</text>`);
+        cell_x += cell_widths[i] + cell_gap;
     }
-    bands.push(`<text x="${pad + gutter - 10}" y="${cell_y + 18.5}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--ok)">result</text>`);
+    labels.push(`<text x="${pad + gutter - 10}" y="${cell_y + 18.5}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--ok)">result</text>`);
     if (thread_count) {
-        bands.push(`<line x1="${pad}" y1="${top_y - 4}" x2="${pad + 14}" y2="${top_y - 4}" stroke="var(--warn)" stroke-width="1.8" stroke-dasharray="5 4"/><text x="${pad + gutter - 10}" y="${top_y}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--warn)">thread</text>`);
+        labels.push(`<line x1="${pad}" y1="${top_y - 4}" x2="${pad + 14}" y2="${top_y - 4}" stroke="var(--warn)" stroke-width="1.8" stroke-dasharray="5 4"/><text x="${pad + gutter - 10}" y="${top_y}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="600" fill="var(--warn)">thread</text>`);
     }
     for (const item of placed) {
         const x = pad + gutter + (item.x + 0.5)*step_x;
@@ -3929,8 +3933,8 @@ function render_thread_diagram(root, marks)
         if (item.parent) {
             edges.push(`<line x1="${pad + gutter + (item.parent.x + 0.5)*step_x}" y1="${top_y + item.parent.depth*step_y}" x2="${x}" y2="${y}" stroke="var(--edge)" stroke-width="1.5"/>`);
         }
-        /* the thread leaves the predecessor's empty right side, runs along its row and climbs this node's column, which
-           holds no other node, to the node's bottom */
+        /* the thread leaves the predecessor's empty right side, runs along its row and climbs straight up to the node's
+           bottom: no other node stands right under it */
         if (item.predecessor) {
             const from_x = pad + gutter + (item.predecessor.x + 0.5)*step_x + node_r;
             const from_y = top_y + item.predecessor.depth*step_y;
@@ -3954,7 +3958,7 @@ function render_thread_diagram(root, marks)
     }
     const values = placed.map(v => label_of(v.node));
     const threads_note = thread_count ? `Dashed: the walk’s ${format_count(thread_count, 'thread', 'threads')}, each from the last node of a left subtree up to the node above it, set on the way down and removed on the way back.` : 'No node has a left subtree, so the walk sets no thread.';
-    return `<div class="diagram diagram-columns"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${bands.join('')}${edges.join('')}${threads.join('')}${shapes.join('')}</svg><div class="diagram-note">Each node has a column of its own, so read from left to right the nodes give the inorder, in green: [${esc(values.join(', '))}]. ${threads_note}</div></div>`;
+    return `<div class="diagram diagram-columns"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${labels.join('')}${edges.join('')}${threads.join('')}${shapes.join('')}</svg><div class="diagram-note">Read from left to right, the nodes give the inorder, the result in green: [${esc(values.join(', '))}]. ${threads_note}</div></div>`;
     /* inorder: the left subtree, the node, the right subtree; the node placed last before this one, once its left
        subtree is placed, is the rightmost node of that subtree, its predecessor */
     function node_place(node, depth, parent) {
