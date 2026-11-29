@@ -5113,6 +5113,7 @@ function binary_tree_list_bottom_view($root)
 }`,
         cases: [
             {label: 'The example', args: [{value: 1, left: {value: 2, left: {value: 4, left: null, right: null}, right: {value: 5, left: {value: 7, left: null, right: null}, right: {value: 8, left: null, right: null}}}, right: {value: 3, left: null, right: {value: 6, left: null, right: null}}}]},
+            {label: 'The example with 4 under 6: a tie with 8', args: [{value: 1, left: {value: 2, left: {value: 4, left: null, right: null}, right: {value: 5, left: {value: 7, left: null, right: null}, right: {value: 8, left: null, right: null}}}, right: {value: 3, left: null, right: {value: 6, left: {value: 4, left: null, right: null}, right: null}}}]},
             {label: 'Farther-right visit breaks a tie', args: [{value: 8, left: {value: 3, left: {value: 1, left: null, right: null}, right: {value: 6, left: {value: 4, left: null, right: null}, right: {value: 7, left: null, right: null}}}, right: {value: 10, left: null, right: {value: 14, left: {value: 13, left: null, right: null}, right: null}}}]},
             {label: 'Right-only start', args: [{value: 9, left: null, right: {value: 4, left: {value: 6, left: {value: 0, left: null, right: null}, right: null}, right: null}}]},
             {label: 'Equal-depth nodes with different values', args: [{value: 1, left: {value: 2, left: null, right: {value: 9, left: null, right: null}}, right: {value: 4, left: {value: 3, left: null, right: null}, right: null}}]},
