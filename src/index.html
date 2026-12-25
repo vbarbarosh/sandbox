@@ -139,7 +139,7 @@ isolation_start();
   .star{color:var(--accent);display:grid;place-items:center;flex:none;margin-left:5px}
   .lock{color:var(--muted);display:grid;place-items:center;flex:none;margin-left:5px;opacity:.75}
   .row.file.active .lock{color:var(--accent);opacity:1}
-  .ro-pill{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;color:var(--muted);background:var(--panel-2);border:1px solid var(--border);border-radius:6px;padding:2px 7px;margin-left:8px;text-transform:uppercase;letter-spacing:.04em}
+  .ro-pill{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;color:var(--muted);background:var(--panel-2);border:1px solid var(--border);border-radius:6px;padding:2px 7px;margin-left:8px;text-transform:uppercase;letter-spacing:.04em}
   .ro-pill svg{width:11px;height:11px}
   .rn-input{flex:0 1 auto;min-width:0;width:150px;background:var(--panel-2);border:1px solid var(--accent);border-radius:5px;color:var(--fg);font:inherit;padding:1px 6px;outline:none}
   .row.folder .rn-input{font-size:12.5px;font-weight:600}
@@ -176,7 +176,7 @@ isolation_start();
   body.light .preview-timer select{color-scheme:light}
   .preview-timer option{background:var(--panel);color:var(--fg)}
   .preview-timer .chev{position:absolute;right:6px;pointer-events:none}
-  .fname{font-size:12.5px;color:var(--fg);font-weight:550;cursor:text}
+  .fname{font-size:12.5px;color:var(--fg);font-weight:550;cursor:text;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .fname-input{font-size:12.5px;font-weight:550;color:var(--fg);background:var(--panel-2);border:1px solid var(--accent);border-radius:5px;padding:2px 7px;outline:none;width:210px}
   .cm-host{flex:1;min-height:0;position:relative}
   #cm-host{position:absolute;inset:0;overflow:hidden;background:var(--panel)}
@@ -186,6 +186,7 @@ isolation_start();
   #preview-stack{flex:1;position:relative;min-height:0}
   iframe.pv{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--panel-2)}
   #json-frame,#drawio-frame,#excalidraw-frame{z-index:2}
+  #open-url-pane{position:absolute;inset:0;z-index:2;display:grid;place-items:center;background:var(--panel-2);color:var(--muted);font-size:13px}
 
   .console{flex:none;display:flex;flex-direction:column;background:var(--panel);height:180px;min-height:64px}
   .console-head{height:32px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 14px;border-bottom:1px solid var(--border)}
@@ -220,6 +221,7 @@ isolation_start();
   #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(10px);z-index:120;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:10px;padding:10px 15px;font-size:12.5px;font-weight:550;box-shadow:0 10px 30px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;display:flex;align-items:center;gap:8px;max-width:70vw}
   #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   #toast svg{color:var(--accent);flex:none}
+  #toast span{min-width:0;overflow-wrap:anywhere}
 
   .modal-back{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.42);backdrop-filter:blur(2px)}
   .modal-back.show{display:flex}
@@ -374,6 +376,7 @@ isolation_start();
           <iframe class="pv" id="drawio-frame" title="diagram" style="display:none" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-modals allow-downloads allow-popups-to-escape-sandbox"></iframe>
           <iframe class="pv" id="excalidraw-frame" title="excalidraw" style="display:none" sandbox="allow-scripts allow-same-origin allow-popups allow-downloads allow-modals"></iframe>
           <div id="node-pane" style="display:none"><div id="node-term"></div><a class="node-credit" href="https://browserpod.io" target="_blank" rel="noopener">Powered by BrowserPod</a></div>
+          <div id="open-url-pane" style="display:none">Opening the page…</div>
         </div>
         <div id="console-host"></div>
       </div>
@@ -737,7 +740,7 @@ isolation_start();
   function fileToImgURL(file){ if(file.binary) return file.content; if(/\.svg$/i.test(file.name)) return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(file.content); return null; }
   function rewriteMdAssets(body, f){
     var baseSegs=folderSegs(f?f.folderId:null), byPath={}, byBase={};
-    S.files.forEach(function(x){ byPath[zipPath(x)]=x; if(!byBase[x.name]) byBase[x.name]=x; });
+    files_in_reach_of(f).forEach(function(x){ byPath[zipPath(x)]=x; if(!byBase[x.name]) byBase[x.name]=x; });
     return body.replace(/(<img\b[^>]*?\bsrc=)(["'])([^"']*)\2/gi, function(m,pre,q,url){
       if(/^(https?:|data:|blob:|#|\/\/)/i.test(url)) return m;
       var ref; try{ ref=decodeURIComponent(url); }catch(e){ ref=url; }
@@ -780,10 +783,10 @@ isolation_start();
     var errc = (S.theme==='dark') ? '#ff8a8a' : '#c0392b';
     var esm='https://esm.sh';
     /* gather sandbox text files MDX can use: .vue components + anything they import */
-    var files={};
+    var files={}, reach=files_in_reach_of(f);
     try{
-      for(var i=0;i<S.files.length;i++){
-        var fl=S.files[i];
+      for(var i=0;i<reach.length;i++){
+        var fl=reach[i];
         if(!fl || fl.binary) continue;
         if(/\.(vue|js|mjs|ts|jsx|tsx|css|json)$/i.test(fl.name||'')) files[fl.name]=fl.content||'';
       }
@@ -821,8 +824,8 @@ isolation_start();
   function isAbsUrl(u){ return !u || /^[a-z][a-z0-9+.-]*:/i.test(u) || u.indexOf('//')===0 || u.charAt(0)==='#'; }
   function rewriteAssets(html, f){
     var baseSegs=folderSegs(f?f.folderId:null), byPath={}, byBase={};
-    S.files.forEach(function(x){ if(x===f) return; byPath[zipPath(x)]=x; if(!byBase[x.name]) byBase[x.name]=x; });
-    function lookup(url){ if(isAbsUrl(url)) return null; var clean=url.replace(/[?#].*$/,''); var ref; try{ ref=decodeURIComponent(clean); }catch(e){ ref=clean; } var file=byPath[resolveRef(baseSegs, ref)]||byBase[ref.split('/').pop()]; return file?fileToDataURL(file):null; }
+    files_in_reach_of(f).forEach(function(x){ if(x===f) return; byPath[zipPath(x)]=x; if(!byBase[x.name]) byBase[x.name]=x; });
+    function lookup(url){ if(isAbsUrl(url)) return null; var clean=url.replace(/[?#].*$/,''); var ref; try{ ref=decodeURIComponent(clean); }catch(e){ ref=clean; } var file=open_url_part_find(f, url)||byPath[resolveRef(baseSegs, ref)]||byBase[ref.split('/').pop()]; return file?fileToDataURL(file):null; }
     html=html.replace(/<(img|script|link|source|video|audio|iframe|embed|track|input)\b[^>]*>/gi, function(tag){
       return tag.replace(/\b(src|href|poster)\s*=\s*("|')([^"']*)\2/gi, function(m,attr,q,url){ var u=lookup(url); return u?(attr+'='+q+u+q):m; });
     });
@@ -831,10 +834,15 @@ isolation_start();
   }
   function buildShim(f){
     var baseSegs=folderSegs(f?f.folderId:null), fs={}, n=0;
-    S.files.forEach(function(x){ if(x===f) return; n++; var u=fileToDataURL(x); fs[zipPath(x)]=u; var b='__base__'+x.name; if(!(b in fs)) fs[b]=u; });
+    files_in_reach_of(f).forEach(function(x){ if(x===f) return; n++; var u=fileToDataURL(x); fs[zipPath(x)]=u; var b='__base__'+x.name; if(!(b in fs)) fs[b]=u; });
+    for (const part of files_in_reach_of(f)) {
+      if (part.open_dir && (part.open_crc !== undefined)) {
+        fs[part.open_url] = fileToDataURL(part);
+      }
+    }
     if(!n) return '';
-    var js='(function(){var FS='+JSON.stringify(fs)+',BASE='+JSON.stringify(baseSegs)+';'
-      +'function res(u){try{if(!u)return null;u=String(u);if(/^[a-z][a-z0-9+.-]*:/i.test(u)||u.indexOf("//")===0||u.charAt(0)==="#")return null;var clean=u.replace(/[?#].*$/,"");var segs=BASE.slice();clean.split("/").forEach(function(p){if(p===""||p===".")return;if(p===".."){segs.pop();return;}segs.push(p);});if(FS[segs.join("/")])return FS[segs.join("/")];return FS["__base__"+clean.split("/").pop()]||null;}catch(e){return null;}}'
+    var js='(function(){var FS='+JSON.stringify(fs)+',BASE='+JSON.stringify(baseSegs)+',SITE='+JSON.stringify((f && f.open_url) || null)+';'
+      +'function res(u){try{if(!u)return null;u=String(u);if(/^[a-z][a-z0-9+.-]*:/i.test(u)||u.indexOf("//")===0||u.charAt(0)==="#")return null;if(SITE){var a=new URL(u,SITE);a.hash="";if(FS[a.href])return FS[a.href];}var clean=u.replace(/[?#].*$/,"");var segs=BASE.slice();clean.split("/").forEach(function(p){if(p===""||p===".")return;if(p===".."){segs.pop();return;}segs.push(p);});if(FS[segs.join("/")])return FS[segs.join("/")];return FS["__base__"+clean.split("/").pop()]||null;}catch(e){return null;}}'
       +'var of=window.fetch;if(of)window.fetch=function(i,init){try{var u=(i&&i.url)||i;var d=res(u);if(d)return of(d,init);}catch(e){}return of.call(window,i,init);};'
       +'var oo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){try{var d=res(u);if(d)arguments[1]=d;}catch(e){}return oo.apply(this,arguments);};'
       +'function pp(proto,prop){try{var dd=Object.getOwnPropertyDescriptor(proto,prop);if(!dd||!dd.set)return;Object.defineProperty(proto,prop,{configurable:true,enumerable:dd.enumerable,get:dd.get,set:function(v){var r=res(v);dd.set.call(this,r||v);}});}catch(e){}}'
@@ -1191,6 +1199,386 @@ isolation_start();
       showToast(`Deleted “${name}”`);
   }
 
+  /* ---------- a page opened by its address: ?open=<address of an HTML file> ----------
+     The page becomes a snippet, in a folder named as the first part of the address's path, and the files it loads from
+     its own site, its parts, go beside it. The link may be a stranger's, so they are kept apart from your own snippets.
+     open_url is the address a snippet came from; a page's copies and the files pasted into it carry the page's.
+     open_dir is set on a part alone: the folder of the pages that share it. A page reaches its copies, what was pasted
+     into it and the parts of its folder, and runs in the preview's frame alone, never in PHP or Node.js, where yours do.
+     open_crc is of the content as it was fetched: while it holds, nobody changed the snippet by hand, and it takes the
+     newest one */
+  const OPEN_URL_TIMEOUT_MS = 10000;
+  const OPEN_URL_TOAST_MS = 6000;
+
+  /* whoever made the link chose the parts too: they must fill neither the tree nor the browser's storage */
+  const OPEN_URL_PARTS_MAX = 50;
+  const OPEN_URL_PARTS_MB_MAX = 2;
+  const OPEN_URL_PARTS_TOO_LARGE = `a page brings ${OPEN_URL_PARTS_MB_MAX} MB of files at most`;
+
+  /* the kinds a page shows in its own frame: another kind opens in an editor or a runner, nearer to your own snippets */
+  const OPEN_URL_PART_KINDS = /\.(js|mjs|jsx|ts|tsx|css|html?|xhtml|svg|png|jpe?g|gif|webp|avif|bmp|ico|mp3|wav|ogg|m4a|mp4|webm|woff2?|ttf|otf|vtt)$/i;
+
+  /* scripts and styles first: of too many parts, a picture is left out before a script */
+  const OPEN_URL_PART_SELECTORS = [
+      'script[src], link[rel~="stylesheet"][href]',
+      'img, source, video, audio, iframe, embed, track, input',
+  ];
+
+  let open_url_loading = false;
+
+  async function open_url_start(address) {
+      let url = null;
+      let message = '';
+
+      try {
+          url = url_from_address(address);
+          message = await open_url_refresh(url);
+      }
+      catch (error) {
+          const is_here = !!url && !!open_url_find(url.href);
+          message = is_here ? `Opened as it was: ${error.message}` : `Not opened: ${error.message}`;
+      }
+      const file = url ? open_url_find(url.href) : null;
+      open_url_loading = false;
+      if (file) {
+          open_url_show(file);
+          open_url_leave();
+      }
+      else {
+          updatePreview();
+      }
+      if (message) {
+          showToast(message, OPEN_URL_TOAST_MS);
+      }
+  }
+
+  function url_from_address(address) {
+      let url = null;
+
+      try {
+          url = new URL(address);
+      }
+      catch {
+          /* no address at all: told below, as one of another kind is */
+      }
+      if (!url || !['http:', 'https:'].includes(url.protocol)) {
+          throw new Error('only http and https addresses open here');
+      }
+      url.hash = '';
+      return url;
+  }
+
+  /* null for an address that is whole, which the preview's frame loads by itself, and for one that leads nowhere */
+  function url_from_reference(reference, address) {
+      if (isAbsUrl(reference)) {
+          return null;
+      }
+      try {
+          const out = new URL(reference, address);
+          out.hash = '';
+          return out;
+      }
+      catch {
+          return null;
+      }
+  }
+
+  function open_dir_from_address(address) {
+      return new URL('.', address).href;
+  }
+
+  /* the snippet that the address opens; with open_dir, the part of that folder's pages that came from it */
+  function open_url_find(address, open_dir) {
+      return S.files.find(v => (v.open_url === address) && (v.open_dir === open_dir) && (v.open_crc !== undefined)) || null;
+  }
+
+  function crc32_from_text(text) {
+      return crc32(new TextEncoder().encode(text));
+  }
+
+  function is_open_url_untouched(file) {
+      return !isFileReadonly(file) && (crc32_from_text(file.content) === file.open_crc);
+  }
+
+  /* returns what the page goes without, in words; an empty string when all of it came */
+  async function open_url_refresh(url) {
+      let page = null;
+      let text = '';
+
+      const file = open_url_find(url.href);
+      if (file && !is_open_url_untouched(file)) {
+          text = file.content;
+      }
+      else {
+          page = await open_url_page_fetch(url);
+          text = page.made.content;
+      }
+      const urls = part_urls_from_page(text, url).filter(v => is_open_url_part_wanted(v, url));
+      const parts = await open_url_parts_fetch(urls, open_dir_from_address(url));
+      open_url_put(url, page, parts.filter(v => v.made));
+      return render_open_url_lack(parts.filter(v => !v.made));
+  }
+
+  async function open_url_fetch(url, size_max) {
+      let response = null;
+      let bytes = null;
+
+      try {
+          response = await fetch(url, {cache: 'no-cache', credentials: 'omit', signal: AbortSignal.timeout(OPEN_URL_TIMEOUT_MS)});
+          const is_large = Number(response.headers.get('content-length')) > size_max;
+          if (response.ok && !is_large) {
+              bytes = new Uint8Array(await response.arrayBuffer());
+          }
+      }
+      catch {
+          throw new Error(`${url.host} did not answer, or does not let other sites read it`);
+      }
+      if (!response.ok) {
+          throw new Error(`${url.host} answered ${response.status}`);
+      }
+      if (!bytes) {
+          throw new Error(OPEN_URL_PARTS_TOO_LARGE);
+      }
+      return {bytes, content_type: response.headers.get('content-type')};
+  }
+
+  async function open_url_page_fetch(url) {
+      const answer = await open_url_fetch(url, Infinity);
+      const name = page_name_from_url(url, answer.content_type);
+      const made = await zip_file_make(name, answer.bytes, null);
+      return {url, name, made};
+  }
+
+  /* the addresses of the files that the preview looks for beside a snippet (rewriteAssets), those of the page's own site */
+  function part_urls_from_page(text, page_url) {
+      const doc = new DOMParser().parseFromString(text, 'text/html');
+      const references = [];
+
+      if (doc.querySelector('base[href]')) {
+          /* the page says itself where its files are */
+          return [];
+      }
+      for (const selector of OPEN_URL_PART_SELECTORS) {
+          for (const element of doc.querySelectorAll(selector)) {
+              references.push(element.getAttribute('src'), element.getAttribute('href'), element.getAttribute('poster'));
+          }
+      }
+      const sheets = Array.from(doc.querySelectorAll('style'), v => v.textContent);
+      const inline = Array.from(doc.querySelectorAll('[style]'), v => v.getAttribute('style'));
+      for (const match of [...sheets, ...inline].join(' ').matchAll(/url\(\s*("|'|)([^"')]+)\1\s*\)/gi)) {
+          references.push(match[2]);
+      }
+      const urls = references.map(v => url_from_reference(v, page_url)).filter(v => v && (v.origin === page_url.origin));
+      const url_by_address = new Map(urls.map(v => [v.href, v]));
+      return Array.from(url_by_address.values());
+  }
+
+  /* a part changed by hand stays as it is, and a file pasted into the page is there in place of the part of its name */
+  function is_open_url_part_wanted(url, page_url) {
+      const part = open_url_find(url.href, open_dir_from_address(page_url));
+      if (part) {
+          return is_open_url_untouched(part);
+      }
+      const name = file_name_from_url(url);
+      return !S.files.some(v => (v.open_url === page_url.href) && (v.open_crc === undefined) && (v.name === name));
+  }
+
+  async function open_url_parts_fetch(urls, open_dir) {
+      let size = 0;
+
+      const out = await Promise.all(urls.map((url, i) => open_url_part_fetch(url, open_dir, i)));
+      for (const part of out) {
+          if ((size + part.size) > (OPEN_URL_PARTS_MB_MAX*1024*1024)) {
+              part.made = null;
+              part.reason = OPEN_URL_PARTS_TOO_LARGE;
+          }
+          else {
+              size += part.size;
+          }
+      }
+      return out;
+  }
+
+  /* a part that does not come says why, and the page opens without it */
+  async function open_url_part_fetch(url, open_dir, order) {
+      const out = {url, open_dir, name: file_name_from_url(url), size: 0, made: null, reason: ''};
+
+      try {
+          if (!OPEN_URL_PART_KINDS.test(out.name)) {
+              throw new Error('a page brings no files of this kind');
+          }
+          if (order >= OPEN_URL_PARTS_MAX) {
+              throw new Error(`a page brings ${OPEN_URL_PARTS_MAX} files at most`);
+          }
+          const answer = await open_url_fetch(url, OPEN_URL_PARTS_MB_MAX*1024*1024);
+          out.made = await zip_file_make(out.name, answer.bytes, null);
+          out.size = answer.bytes.byteLength;
+      }
+      catch (error) {
+          out.reason = error.message;
+      }
+      return out;
+  }
+
+  function render_open_url_lack(parts) {
+      if (!parts.length) {
+          return '';
+      }
+      const missing = parts.filter(v => !open_url_find(v.url.href, v.open_dir));
+      const told = missing.length ? missing : parts;
+      const names = (told.length > 1) ? `${told[0].name} and ${told.length - 1} more` : told[0].name;
+      return `Opened ${missing.length ? 'without' : 'with the older'} ${names}: ${told[0].reason}`;
+  }
+
+  /* with no room left for them all, the snippets go back to what is stored: a link must not stop their saving */
+  function open_url_put(url, page, parts) {
+      save();
+      const could_save = !workspace_save_failing;
+      const old = open_url_find(url.href);
+      if (page) {
+          open_url_file_put(page, old ? old.folderId : open_url_folder_make(url).id);
+      }
+      const file = open_url_find(url.href);
+      if (file) {
+          for (const part of parts) {
+              open_url_file_put(part, file.folderId);
+          }
+      }
+      save();
+      if (could_save && workspace_save_failing) {
+          initState(workspace_state_load());
+          save();
+          throw new Error('the browser’s storage is full');
+      }
+  }
+
+  function open_url_file_put({url, open_dir, name, made}, folder_id) {
+      const file = open_url_find(url.href, open_dir);
+      const open_crc = crc32_from_text(made.content);
+      if (!file) {
+          made.name = uniqueFileName(name, folder_id);
+          made.folderId = folder_id;
+          made.open_url = url.href;
+          made.open_dir = open_dir;
+          made.open_crc = open_crc;
+          if (folderChainReadonly(folder_id)) {
+              made.readonly = true;
+          }
+          S.files.push(made);
+      }
+      else if (is_open_url_untouched(file)) {
+          file.content = made.content;
+          file.binary = made.binary;
+          file.mime = made.mime;
+          file.open_crc = open_crc;
+      }
+  }
+
+  /* a page at the root of its site has no first part: its folder is named as the site */
+  function open_url_folder_make(url) {
+      const parts = url.pathname.split('/').slice(1, -1);
+      const name = name_from_url_part(parts[0] || '') || name_from_url_part(url.hostname);
+      const folder = S.folders.find(v => !v.parentId && ((v.name || '').toLowerCase() === name.toLowerCase()));
+      if (folder) {
+          return folder;
+      }
+      const out = {id: uid(), name, parentId: null, collapsed: false};
+      S.folders.push(out);
+      return out;
+  }
+
+  /* HTML alone, by its name or by its server's word: a snippet of another kind may run with more in its reach */
+  function page_name_from_url(url, content_type) {
+      const name = file_name_from_url(url);
+      if (/\.(html?|xhtml)$/i.test(name)) {
+          return name;
+      }
+      if (/^(text\/html|application\/xhtml\+xml)/i.test(content_type || '')) {
+          return `${name}.html`;
+      }
+      throw new Error(`${name} is not an HTML page`);
+  }
+
+  function file_name_from_url(url) {
+      return name_from_url_part(url.pathname.split('/').pop()) || 'index.html';
+  }
+
+  /* a part of an address as a name in the tree: whoever made the link chose it, so letters, digits and plain signs only */
+  function name_from_url_part(part) {
+      let word = part;
+
+      try {
+          word = decodeURIComponent(part);
+      }
+      catch {
+          /* a percent sign that starts no code: the part stays as it is written */
+      }
+      return word.replace(/[^\p{L}\p{M}\p{N} ._~@()+-]+/gu, '_').trim();
+  }
+
+  function open_url_show(file) {
+      let folder = folderById(file.folderId);
+
+      while (folder) {
+          folder.collapsed = false;
+          folder = folderById(folder.parentId);
+      }
+      S.activeId = file.id;
+      S.search = '';
+      save();
+      workspace_show();
+      const row = document.querySelector(`#tree [data-id="${file.id}"]`);
+      if (row) {
+          row.scrollIntoView({block: 'nearest'});
+      }
+  }
+
+  /* a reload opens nothing again */
+  function open_url_leave() {
+      const url = new URL(location.href);
+      url.searchParams.delete('open');
+      history.replaceState(history.state, '', url);
+  }
+
+  function open_url_inherit(file, source) {
+      if (source && source.open_url) {
+          file.open_url = source.open_url;
+          file.open_dir = source.open_dir;
+      }
+  }
+
+  /* the files a snippet may load */
+  function files_in_reach_of(file) {
+      if (!file || !file.open_url) {
+          return S.files.filter(v => !v.open_url);
+      }
+      const open_dir = file.open_dir || open_dir_from_address(file.open_url);
+      return S.files.filter(v => (v.open_dir === open_dir) || ((v.open_url === file.open_url) && (v.open_dir === file.open_dir)));
+  }
+
+  /* the part that a page means by a reference: it is known by its address, for its name here may be another */
+  function open_url_part_find(file, reference) {
+      if (!file || !file.open_url) {
+          return null;
+      }
+      const url = url_from_reference(reference, file.open_url);
+      return url ? open_url_find(url.href, file.open_dir || open_dir_from_address(file.open_url)) : null;
+  }
+
+  function render_open_url_pill(file) {
+      if (!file || !file.open_url) {
+          return '';
+      }
+      return `<span class="ro-pill" title="Opened by a link, so it and your other snippets do not see each other: ${esc(file.open_url)}">From a link</span>`;
+  }
+
+  /* a tab of its own has the sandbox's address, and with it every snippet: the page stays in a frame like the preview's */
+  function render_open_url_tab(file) {
+      const sandbox = document.getElementById('preview').getAttribute('sandbox');
+      const html = assetRuntime(file.content, file);
+      return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(file.name)}</title><style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0}</style></head><body><iframe sandbox="${sandbox}" srcdoc="${esc(html)}"></iframe></body></html>`;
+  }
+
   function workspaces_menu_toggle() {
       if (workspaces_menu_open) {
           workspaces_menu_close();
@@ -1435,7 +1823,7 @@ isolation_start();
 
   /* ---------- paste from clipboard: drop pasted files next to the active md/mdx/html and insert a reference ---------- */
   var toastTimer=null;
-  function showToast(msg){ var t=document.getElementById('toast'); if(!t) return; t.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>'+esc(msg)+'</span>'; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(function(){ t.classList.remove('show'); }, 1900); }
+  function showToast(msg, ms){ var t=document.getElementById('toast'); if(!t) return; t.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><span>'+esc(msg)+'</span>'; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(function(){ t.classList.remove('show'); }, ms||1900); }
   function isDocFile(f){ return !!(f && !f.binary && (isMarkdown(f.name)||isMdx(f.name)||/\.html?$/i.test(f.name))); }
   function extForMime(mime, type){
     var m=(mime||type||'').toLowerCase();
@@ -1485,6 +1873,7 @@ isolation_start();
           var nf={ id:uid(), name:name, folderId:folderId, content:d.content };
           if(d.binary){ nf.binary=true; nf.mime=d.mime||guessMime(name); }
           if(folderChainReadonly(folderId)) nf.readonly=true;
+          open_url_inherit(nf, f);
           S.files.push(nf);
           insertIntoActiveEditor(refElementFor(f, name, d.binary?nf.mime:guessMime(name)));
           added++;
@@ -1671,7 +2060,7 @@ isolation_start();
 
   function php_preview_run(file) {
       const files = [];
-      for (const other of S.files) {
+      for (const other of files_in_reach_of(file)) {
           if (!other.binary && !other._pending && !other._error && (typeof other.content === 'string')) {
               files.push({path: `snippets/${zipPath(other)}`, content: other.content});
           }
@@ -1839,7 +2228,7 @@ isolation_start();
   const node_preview = {pod: null, terminal: null, quiet_terminal: null, seq: 0, busy: false, file_id: null, run_at: 0};
 
   function node_project_of(file) {
-      if (!file || !/\.(js|mjs|cjs)$/i.test(file.name)) {
+      if (!file || file.open_url || !/\.(js|mjs|cjs)$/i.test(file.name)) {
           return null;
       }
       let folder_id = file.folderId || null;
@@ -1857,7 +2246,7 @@ isolation_start();
   function node_project_files(folder) {
       const out = [];
       for (const file of S.files) {
-          if (file._pending || file._error) {
+          if (file._pending || file._error || file.open_url) {
               continue;
           }
           let folder_id = file.folderId || null;
@@ -2217,6 +2606,7 @@ isolation_start();
     document.getElementById('drawio-frame').style.display = which==='drawio'?'':'none';
     document.getElementById('excalidraw-frame').style.display = which==='excalidraw'?'':'none';
     document.getElementById('node-pane').style.display = (which === 'node') ? '' : 'none';
+    document.getElementById('open-url-pane').style.display = (which === 'open-url') ? '' : 'none';
   }
 
   /* persistent JSON editor frame (vanilla-jsoneditor, native light/dark themes) */
@@ -2417,6 +2807,12 @@ isolation_start();
     preview_stop_sync();
     logs = [];
     capturePreviewScroll();
+    if (open_url_loading) {
+      previewShownId = null;
+      showFrame('open-url');
+      renderConsole();
+      return;
+    }
     if(f && (f._pending || f._error)){
       previewShownId=null; showFrame('preview');
       var lbg = S.theme==='dark' ? '#0d1014' : '#fff';
@@ -2443,7 +2839,7 @@ isolation_start();
       renderConsole();
       return;
     }
-    if(f && php_file_runs(f.name)){ php_preview_run(f); renderConsole(); return; }
+    if(f && !f.open_url && php_file_runs(f.name)){ php_preview_run(f); renderConsole(); return; }
     var html = f ? (isMdx(f.name) ? mdxToHtml(f) : isMarkdown(f.name) ? mdToHtml(f) : isJs(f.name) ? jsPreviewDoc(f) : preview_shows_as_page(f.name) ? assetRuntime(f.content, f) : preview_plain_text_doc(f)) : '<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;color:#9aa3b2">No snippet selected</body>';
     ifr.srcdoc = injectConsole(html);
     renderConsole();
@@ -2566,6 +2962,7 @@ isolation_start();
     name = uniqueFileName(name, newFileCtx.folderId||null);
     var f={ id:uid(), name:name, folderId:newFileCtx.folderId||null, content:t.content() };
     if(folderChainReadonly(newFileCtx.folderId||null)) f.readonly=true;
+    open_url_inherit(f, templateForType(newFileCtx.type));
     S.files.push(f); S.activeId=f.id;
     if(newFileCtx.folderId){ var p=folderById(newFileCtx.folderId); if(p) p.collapsed=false; }
     closeNewFileModal();
@@ -2912,6 +3309,7 @@ function error_from_call(fn)
     var parts=splitExt(f.name), name=uniqueFileName(parts[0]+' copy'+parts[1], f.folderId||null);
     var copy={id:uid(), name:name, folderId:f.folderId, content:f.content};
     if(f.binary){ copy.binary=true; copy.mime=f.mime; }
+    open_url_inherit(copy, f);
     S.files.splice(i+1,0,copy); S.activeId=copy.id; save(); loadActiveIntoEditor(); updatePreview(); renderAll();
   }
   function deleteFile(id){
@@ -3095,7 +3493,7 @@ function error_from_call(fn)
     setTimeout(function(){ URL.revokeObjectURL(url); }, 3000);
   }
   function exportActive(){ var f=activeFile(); if(!f) return; if(f._pending || f._error){ showToast('File is still loading \u2014 try again in a moment'); return; } if(f.binary){ download(dataURLtoBlob(f.content), f.name); return; } download(new Blob([f.content],{type:'text/html'}), /\.html?$/i.test(f.name)?f.name:f.name+'.html'); }
-  function openNewTab(){ var f=activeFile(); if(!f) return; if(f._pending || f._error){ showToast('File is still loading \u2014 try again in a moment'); return; } var blob=f.binary?dataURLtoBlob(f.content):new Blob([f.content],{type:preview_shows_as_page(f.name)?'text/html':'text/plain;charset=utf-8'}); var url=URL.createObjectURL(blob); window.open(url,'_blank'); setTimeout(function(){URL.revokeObjectURL(url);},6000); }
+  function openNewTab(){ var f=activeFile(); if(!f) return; if(f._pending || f._error){ showToast('File is still loading \u2014 try again in a moment'); return; } var blob=f.binary?dataURLtoBlob(f.content):new Blob([(f.open_url && preview_shows_as_page(f.name))?render_open_url_tab(f):f.content],{type:preview_shows_as_page(f.name)?'text/html':'text/plain;charset=utf-8'}); var url=URL.createObjectURL(blob); window.open(url,'_blank'); setTimeout(function(){URL.revokeObjectURL(url);},6000); }
   function copyActive(){
     var f=activeFile(); if(!f) return;
     if(f._pending || f._error){ showToast('File is still loading \u2014 try again in a moment'); return; }
@@ -3588,7 +3986,7 @@ function error_from_call(fn)
       inp.addEventListener('keydown', function(e){ if(e.key==='Enter') inp.blur(); if(e.key==='Escape'){ headerRenaming=false; renderEditorHeader(); } });
       inp.addEventListener('blur', function(){ var v=inp.value.trim(); if(v) f.name=v; headerRenaming=false; save(); loadActiveIntoEditor(); updatePreview(); renderAll(); });
     } else {
-      host.innerHTML='<span class="fname" title="Double-click to rename">'+esc(f?f.name:'No snippet')+'</span>'+((f&&isFileReadonly(f))?'<span class="ro-pill">'+SVG_LOCK+'Read-only</span>':'');
+      host.innerHTML='<span class="fname" title="Double-click to rename">'+esc(f?f.name:'No snippet')+'</span>'+((f&&isFileReadonly(f))?'<span class="ro-pill">'+SVG_LOCK+'Read-only</span>':'')+render_open_url_pill(f);
       var sp=host.querySelector('.fname');
       if(f) sp.addEventListener('dblclick', function(){ headerRenaming=true; renderEditorHeader(); });
     }
@@ -4101,7 +4499,12 @@ function error_from_call(fn)
   } else {
     workspaces_init();
     initState(workspace_state_load());
+    const open_address = new URLSearchParams(location.search).get('open');
+    open_url_loading = !!open_address;
     boot();
+    if (open_url_loading) {
+      open_url_start(open_address);
+    }
   }
 })();
 </script>

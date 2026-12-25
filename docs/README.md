@@ -44,6 +44,16 @@ previews and fonts load from CDNs, so it needs the network.
 - Files dropped on the page become snippets. A file pasted into an HTML or
   Markdown snippet is saved next to it, and a reference to it goes in at
   the cursor.
+- `?open=<address>` opens an HTML page of any site that lets others read it:
+  it becomes a snippet, in a folder named as the first part of the address's
+  path, and runs. The files of its site that it loads by a relative address,
+  scripts, styles, pictures, fonts, sound and video, come with it, 50 files
+  and 2 MB at most, and pages from one folder of a site share them. The same
+  address opens the same snippet again, with the newest text of the page and
+  of its files, each until it is changed by hand. The page may be a
+  stranger's: it sees none of your other snippets, they do not see it, and
+  nothing of it runs in PHP or Node.js. An address with `&`, `#`, `+` or `%`
+  in it is encoded first, by encodeURIComponent.
 - A snippet is copied to the clipboard or exported as .html; all of them
   are exported as one .zip; the preview opens in a tab of its own.
 - A light and a dark theme.
