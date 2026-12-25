@@ -1615,7 +1615,7 @@ isolation_start();
           parent.postMessage({__sbphp: 1, failed: String(event.message || 'the PHP worker failed')}, '*');
       };
       window.addEventListener('message', function (event) {
-          if (event.data && (event.data.__sbphp === 1)) {
+          if ((event.source === parent) && event.data && (event.data.__sbphp === 1)) {
               worker.postMessage(event.data.job);
           }
       });
@@ -2226,7 +2226,7 @@ isolation_start();
     +'function build(content,ro){editor=createJSONEditor({target:document.getElementById("je"),props:{content:content,mode:preferredMode,readOnly:!!ro,indentation:4,onChange:function(u){emit(u);},onChangeMode:function(m){preferredMode=m;try{parent.postMessage({__sbmode:1,mode:m},"*");}catch(e){}}}});}'
     +'function scroller(){var el=document.querySelector(".jse-contents");if(el&&el.scrollHeight>el.clientHeight)return el;var best=null,m=0;var all=document.querySelectorAll("*");for(var i=0;i<all.length;i++){var d=all[i].scrollHeight-all[i].clientHeight;if(d>m){m=d;best=all[i];}}return best;}'
     +'var st;document.addEventListener("scroll",function(e){clearTimeout(st);st=setTimeout(function(){var sc=e.target&&e.target.scrollTop!=null?e.target:scroller();if(sc)try{parent.postMessage({__jfscroll:1,top:sc.scrollTop||0,left:sc.scrollLeft||0},"*");}catch(err){}},150);},true);'
-    +'window.addEventListener("message",function(e){var d=e.data;if(!d||d.__jf!==1)return;if(d.type==="theme"){document.body.classList.toggle("jse-theme-dark",!!d.dark);return;}if(d.type==="load"){document.body.classList.toggle("jse-theme-dark",!!d.dark);if(d.mode)preferredMode=d.mode;var content={text:d.text!=null?d.text:""};try{if(!editor){build(content,d.readonly);}else{editor.updateProps({readOnly:!!d.readonly,mode:preferredMode});editor.update(content);}}catch(err){document.getElementById("je").textContent=String(err&&err.message||err);}if(d.scroll){setTimeout(function(){var sc=scroller();if(sc){sc.scrollTop=d.scroll.top||0;sc.scrollLeft=d.scroll.left||0;}},150);}}});'
+    +'window.addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.__jf!==1)return;if(d.type==="theme"){document.body.classList.toggle("jse-theme-dark",!!d.dark);return;}if(d.type==="load"){document.body.classList.toggle("jse-theme-dark",!!d.dark);if(d.mode)preferredMode=d.mode;var content={text:d.text!=null?d.text:""};try{if(!editor){build(content,d.readonly);}else{editor.updateProps({readOnly:!!d.readonly,mode:preferredMode});editor.update(content);}}catch(err){document.getElementById("je").textContent=String(err&&err.message||err);}if(d.scroll){setTimeout(function(){var sc=scroller();if(sc){sc.scrollTop=d.scroll.top||0;sc.scrollLeft=d.scroll.left||0;}},150);}}});'
     +'parent.postMessage({__jfready:1},"*");';
   function jsonFrameDoc(){
     return '<!doctype html><html><head><meta charset="utf-8">'
@@ -2310,7 +2310,7 @@ isolation_start();
   }
   function handleDrawioMsg(e, d){
     var ifr=document.getElementById('drawio-frame'); if(!ifr) return;
-    if(e.source && e.source!==ifr.contentWindow) return;
+    if(e.source!==ifr.contentWindow) return;
     if(!drawioState) return;
     var post=function(o){ try{ ifr.contentWindow.postMessage(JSON.stringify(o), '*'); }catch(_){} };
     var f=fileById(drawioState.fileId); if(!f) return;
@@ -2448,12 +2448,40 @@ isolation_start();
     ifr.srcdoc = injectConsole(html);
     renderConsole();
   }
+
+  /* the frame each kind of message comes from. A page in the preview, a tab it opened and a site that opened the
+     sandbox can all post to this window, so a message from anywhere else is not read: it could write into a snippet */
+  const FRAME_ID_BY_MESSAGE = {
+      __sb: 'preview',
+      __sbscroll: 'preview',
+      __sbiz: 'preview',
+      __sbmt: 'preview',
+      __jfscroll: 'json-frame',
+      __jfready: 'json-frame',
+      __sbmode: 'json-frame',
+      __sbedit: 'json-frame',
+      __excali: 'excalidraw-frame',
+  };
+  const CONSOLE_TYPES = ['log', 'info', 'warn', 'error'];
+
+  function is_message_from_its_frame(event) {
+      for (const [kind, frame_id] of Object.entries(FRAME_ID_BY_MESSAGE)) {
+          if (event.data && event.data[kind] && (event.source !== document.getElementById(frame_id).contentWindow)) {
+              return false;
+          }
+      }
+      return true;
+  }
+
   window.addEventListener('message', function(e){
+    if (!is_message_from_its_frame(e)) {
+      return;
+    }
     var raw = e && e.data;
     if(raw && raw.__sbphp===1){ php_runner_message(raw, e.source); return; }
     if(raw && (raw.__sbbeat === 1)){ page_beat(e.source); return; }
-    if(raw && raw.__sb===1){ logs.push({type:raw.t, args:(raw.a||[]).slice(), text:(raw.a||[]).join('  ')}); if(logs.length>300) logs.shift(); renderConsole(); return; }
-    if(raw && raw.__sbscroll===1){ if(previewShownId!=null){ (viewState[previewShownId]=viewState[previewShownId]||{}).pv={x:raw.x||0,y:raw.y||0}; clearTimeout(pvSaveTimer); pvSaveTimer=setTimeout(save,400); } return; }
+    if(raw && raw.__sb===1){ logs.push({type:CONSOLE_TYPES.includes(raw.t)?raw.t:'log', args:(raw.a||[]).slice(), text:(raw.a||[]).join('  ')}); if(logs.length>300) logs.shift(); renderConsole(); return; }
+    if(raw && raw.__sbscroll===1){ if(previewShownId!=null){ (viewState[previewShownId]=viewState[previewShownId]||{}).pv={x:+raw.x||0,y:+raw.y||0}; clearTimeout(pvSaveTimer); pvSaveTimer=setTimeout(save,400); } return; }
     if(raw && raw.__sbiz===1){ if(previewShownId!=null){ (viewState[previewShownId]=viewState[previewShownId]||{}).iz=!!raw.z; clearTimeout(pvSaveTimer); pvSaveTimer=setTimeout(save, 800); } return; }
     if(raw && raw.__sbmt===1){ if(previewShownId!=null && typeof raw.t==='number'){ (viewState[previewShownId]=viewState[previewShownId]||{}).mt=raw.t; clearTimeout(pvSaveTimer); pvSaveTimer=setTimeout(save, 1500); } return; }
     if(raw && raw.__jfscroll===1){ var jf=activeFile(); if(jf && isJson(jf.name)){ (viewState[jf.id]=viewState[jf.id]||{}).js={top:raw.top||0,left:raw.left||0}; clearTimeout(pvSaveTimer); pvSaveTimer=setTimeout(save, 1000); } return; }
