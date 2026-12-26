@@ -66,9 +66,15 @@ the same engine: [Practice](practice.md).
 
 ## Where the snippets are kept
 
-In the browser's localStorage, on this device only. Opened with
-`?note=<uid>` by a notes server, the page edits that note's files instead,
-and keeps its own settings in the note's `apps/sandbox/settings.json`.
+In the browser's localStorage, on this device only. Tabs open on one
+workspace keep each other's changes: what one saves shows in the others at
+once, and a file changed in two of them is as it was changed last. Which file
+is open, the search and the layout are each tab's own, and a reload opens the
+tab's own file again.
+
+Opened with `?note=<uid>` by a notes server, the page edits that note's files
+instead, and keeps its own settings in the note's
+`apps/sandbox/settings.json`.
 
 ## Other sandboxes in a browser
 

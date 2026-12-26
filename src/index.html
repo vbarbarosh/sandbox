@@ -950,12 +950,28 @@ isolation_start();
   }
   function save(){
     if(NOTE){ noteScheduleSave(); return; }
-    try{ localStorage.setItem(LS, JSON.stringify(S)); }catch(e){ workspace_save_failed(); return; }
+    workspace_changes_mark();
+    workspace_changes_take();
+    if (is_workspace_deleted) {
+      setTimeout(workspace_sync); /* it opens another one: nothing typed here is kept any more */
+      return;
+    }
+    tab_write();
+    const text = JSON.stringify(S);
+    try {
+      localStorage.setItem(LS, text);
+    }
+    catch {
+      workspace_save_failed();
+      return;
+    }
+    workspace_text = text;
     workspace_saved();
   }
 
   function initState(s){
     S = s;
+    workspace_adopt();
     if(!S){ S = seed(); S.activeId = S.files[0].id; save(); }
     if(!S.activeId || !S.files.some(function(f){return f.id===S.activeId;})) S.activeId = S.files[0] ? S.files[0].id : null;
     if(S.title===undefined) S.title='Sandbox';
@@ -967,6 +983,9 @@ isolation_start();
     if(S.templateId){ var _tf=null; for(var _i=0;_i<S.files.length;_i++) if(S.files[_i].id===S.templateId){_tf=S.files[_i];break;} if(_tf) S.templates[fileType(_tf.name)]=S.templateId; delete S.templateId; save(); }
     try{ var gt = localStorage.getItem(THEME_LS); if(gt==='light' || gt==='dark') S.theme = gt; }catch(e){}
     theme_seed();
+
+    /* what was missing and is put in above is no change of this tab's */
+    known_by_key = record_by_key_from_state(S);
   }
 
   /* ---------- workspaces: a whole tree each, one open in a tab at a time ----------
@@ -1038,6 +1057,10 @@ isolation_start();
 
   function workspaces_init() {
       const workspaces = workspaces_read();
+      const tab = tab_read();
+      if (workspaces.list.some(v => v.id === tab.workspace_id)) {
+          workspaces.active = tab.workspace_id;
+      }
       if (!workspaces.list.some(v => v.id === workspaces.active)) {
           workspaces.active = workspaces.list[0].id;
       }
@@ -1197,6 +1220,397 @@ isolation_start();
           /* the list no longer names it: what stays in storage is never read */
       }
       showToast(`Deleted “${name}”`);
+  }
+
+  /* ---------- a workspace open in several tabs ----------
+     Every tab holds the whole workspace and saves it whole. So before it saves, and whenever another tab has saved,
+     it takes what was changed there: each file, folder and thing in the trash is as the tab that changed it last left
+     it. S.changed_at has the time of that change by the list and the id, of a removed one too. A browser shows a tab
+     what another tab has saved some milliseconds late, so a tab may save over a change it has not seen: the times tell
+     it, and the tab that made the change saves again.
+     What a tab shows is its own: the open file, the search, the layout */
+  const TAB_SS = 'codesandbox_tab';
+  const WORKSPACE_LISTS = ['files', 'folders', 'trash'];
+  const WORKSPACE_FIELDS = ['title', 'templates'];
+  const WORKSPACE_HIDDEN_WAIT_MS = 1000;
+  const WORKSPACE_REMOVED_MS = 30*24*60*60*1000;
+
+  /* what this tab read or wrote last: as long as the storage holds it, no other tab has saved */
+  let workspace_text = null;
+
+  /* a copy of every record as it was when its time was last looked at */
+  let known_by_key = new Map();
+
+  /* the records of the last state without times: a page opened before there were any never takes what others changed */
+  let untimed_by_key = null;
+
+  /* taken from another tab and not drawn yet: the open file as it was drawn, and whether the tree is another */
+  let workspace_file_drawn = null;
+  let is_workspace_outdated = false;
+
+  let is_workspace_deleted = false;
+  let workspace_wait_timer = null;
+
+  function storage_text_read(key) {
+      try {
+          return localStorage.getItem(key);
+      }
+      catch {
+          return null;
+      }
+  }
+
+  /* the state now in S, read from the storage or a new one, is where this tab starts from */
+  function workspace_adopt() {
+      workspace_text = storage_text_read(LS);
+      known_by_key = new Map();
+      untimed_by_key = null;
+      workspace_file_drawn = null;
+      is_workspace_outdated = false;
+      is_workspace_deleted = false;
+      if (S) {
+          known_by_key = record_by_key_from_state(S);
+          workspace_times_trim();
+      }
+  }
+
+  /* a month after its removal every open tab knows that a record is gone */
+  function workspace_times_trim() {
+      for (const [key, time] of Object.entries(S.changed_at || {})) {
+          if (!known_by_key.has(key) && ((Date.now() - time) > WORKSPACE_REMOVED_MS)) {
+              delete S.changed_at[key];
+          }
+      }
+  }
+
+  /* a file made again by the same link or topic has the id of the one in the trash: the list tells them apart */
+  function record_key(list, id) {
+      return `${list} ${id}`;
+  }
+
+  function record_by_key_from_state(state) {
+      const out = new Map();
+      for (const list of WORKSPACE_LISTS) {
+          for (const record of (state[list] || [])) {
+              out.set(record_key(list, record.id), {...record});
+          }
+      }
+      for (const field of WORKSPACE_FIELDS) {
+          out.set(field, {value: JSON.stringify(state[field])});
+      }
+      return out;
+  }
+
+  function is_record_same(a, b) {
+      if (!a || !b) {
+          return a === b;
+      }
+      return Object.keys({...a, ...b}).every(v => is_value_same(a[v], b[v]));
+  }
+
+  /* a folder in the trash has its files in a list */
+  function is_value_same(a, b) {
+      return (a === b) || ((typeof a === 'object') && (JSON.stringify(a) === JSON.stringify(b)));
+  }
+
+  /* the keys of what was added, changed or removed from one look to the next */
+  function records_compare(before_by_key, after_by_key) {
+      const out = [];
+      for (const [key, record] of after_by_key) {
+          if (!is_record_same(before_by_key.get(key), record)) {
+              out.push(key);
+          }
+      }
+      for (const key of before_by_key.keys()) {
+          if (!after_by_key.has(key)) {
+              out.push(key);
+          }
+      }
+      return out;
+  }
+
+  /* later than the change before it, even when the computer's clock was set back */
+  function compute_change_time(key) {
+      return Math.max(Date.now(), (S.changed_at[key] || 0) + 1);
+  }
+
+  /* what is put into a folder here while another tab deletes that folder goes to the root: the tree would not show it */
+  function workspace_orphans_lift() {
+      const folder_ids = new Set(S.folders.map(v => v.id));
+      for (const file of S.files) {
+          if (file.folderId && !folder_ids.has(file.folderId)) {
+              file.folderId = null;
+          }
+      }
+      for (const folder of S.folders) {
+          if (folder.parentId && !folder_ids.has(folder.parentId)) {
+              folder.parentId = null;
+          }
+      }
+  }
+
+  /* a folder put into another here, while a tab puts that one into the first, is in itself: it goes to the root */
+  function workspace_rings_open() {
+      for (const folder of S.folders) {
+          if (isInFolder(folder.parentId, folder.id)) {
+              folder.parentId = null;
+          }
+      }
+  }
+
+  /* whatever was added, changed or removed here since the last look gets its time */
+  function workspace_changes_mark() {
+      workspace_orphans_lift();
+      const record_by_key = record_by_key_from_state(S);
+      S.changed_at = S.changed_at || {};
+      for (const key of records_compare(known_by_key, record_by_key)) {
+          S.changed_at[key] = compute_change_time(key);
+      }
+      known_by_key = record_by_key;
+  }
+
+  /* what another tab has saved since this one last looked, or null */
+  function workspace_changes_read() {
+      const text = storage_text_read(LS);
+      if (text === workspace_text) {
+          return null;
+      }
+      workspace_text = text;
+      if (text === null) {
+          /* with no list of workspaces either, the whole storage was emptied: the next save puts this one back */
+          const has_list = (storage_text_read(WORKSPACES_LS) !== null);
+          is_workspace_deleted = has_list && !workspaces_read().list.some(v => v.id === workspace_id);
+          return null;
+      }
+      try {
+          const state = JSON.parse(text);
+          return Array.isArray(state.files) ? state : null;
+      }
+      catch {
+          return null;
+      }
+  }
+
+  /* the keys whose record in the state, or its absence there, goes in place of the one here */
+  function workspace_keys_pick(state) {
+      const record_by_key = record_by_key_from_state(state);
+      const keys = Array.from(known_by_key.keys()).concat(Array.from(record_by_key.keys()));
+      if (state.changed_at) {
+          return new Set(keys.filter(v => (state.changed_at[v] || 0) >= (S.changed_at[v] || 0)));
+      }
+      const before_by_key = untimed_by_key;
+      untimed_by_key = record_by_key;
+      if (before_by_key) {
+          return new Set(records_compare(before_by_key, record_by_key));
+      }
+      return new Set(keys.filter(v => !S.changed_at[v]));
+  }
+
+  /* a record keeps its object: a rename under way in the header holds it */
+  function records_merge(list, state, keys_picked) {
+      const our_by_id = new Map(S[list].map(v => [v.id, v]));
+      const theirs = (state[list] || []).filter(v => keys_picked.has(record_key(list, v.id)));
+      const ours = S[list].filter(v => !keys_picked.has(record_key(list, v.id)));
+      return [...ours, ...theirs.map(v => record_put(our_by_id.get(v.id) || {}, v))];
+  }
+
+  function record_put(record, wanted) {
+      for (const key of Object.keys(record)) {
+          delete record[key];
+      }
+      return Object.assign(record, wanted);
+  }
+
+  /* what the editor and the preview go by: the open file, and whether it may be changed */
+  function workspace_file_look() {
+      const file = activeFile();
+      return {...file, is_readonly: isFileReadonly(file)};
+  }
+
+  /* takes what other tabs changed. Returns true when something here is later than there: it has to be saved again */
+  function workspace_changes_take() {
+      const state = workspace_changes_read();
+      if (!state) {
+          return false;
+      }
+      const file = workspace_file_look();
+      const keys_picked = workspace_keys_pick(state);
+      const time_by_key = state.changed_at || {};
+      for (const list of WORKSPACE_LISTS) {
+          S[list] = records_merge(list, state, keys_picked);
+      }
+      workspace_orphans_lift();
+      workspace_rings_open();
+      for (const field of WORKSPACE_FIELDS) {
+          if ((state[field] !== undefined) && keys_picked.has(field)) {
+              S[field] = state[field];
+          }
+      }
+
+      /* a file opens where it was left in any tab, and the one open here stays where it is */
+      S.viewState = {...S.viewState, ...state.viewState, [S.activeId]: S.viewState[S.activeId]};
+      viewState = S.viewState;
+      if (!activeFile()) {
+          S.activeId = S.files.length ? S.files[0].id : null;
+      }
+      workspace_times_take(time_by_key);
+      S.trash.sort((a, b) => trash_time_of(b) - trash_time_of(a));
+      if (!workspace_file_drawn && !is_record_same(file, workspace_file_look())) {
+          workspace_file_drawn = file;
+      }
+      return Object.keys(S.changed_at).some(v => S.changed_at[v] > (time_by_key[v] || 0));
+  }
+
+  function trash_time_of(record) {
+      return S.changed_at[record_key('trash', record.id)] || 0;
+  }
+
+  /* a change without a time of its own, made by practice.html or by an older version of this page, gets one here */
+  function workspace_times_take(time_by_key) {
+      const record_by_key = record_by_key_from_state(S);
+      for (const key of records_compare(known_by_key, record_by_key)) {
+          if ((time_by_key[key] || 0) <= (S.changed_at[key] || 0)) {
+              S.changed_at[key] = compute_change_time(key);
+          }
+          if (!is_record_same_in_tree(known_by_key.get(key), record_by_key.get(key))) {
+              is_workspace_outdated = true;
+          }
+      }
+      for (const [key, time] of Object.entries(time_by_key)) {
+          S.changed_at[key] = Math.max(time, S.changed_at[key] || 0);
+      }
+      known_by_key = record_by_key;
+  }
+
+  /* the tree shows all of a file but its text */
+  function is_record_same_in_tree(a, b) {
+      return !!a && !!b && is_record_same({...a, content: ''}, {...b, content: ''});
+  }
+
+  /* another tab has saved. A hidden tab waits for a pause: with many open, each key typed in one is work for all */
+  function workspace_storage(event) {
+      if (event.key !== LS) {
+          return;
+      }
+      clearTimeout(workspace_wait_timer);
+      if (document.hidden) {
+          workspace_wait_timer = setTimeout(workspace_sync, WORKSPACE_HIDDEN_WAIT_MS);
+          return;
+      }
+      workspace_sync();
+  }
+
+  /* a hidden tab is drawn once it is looked at */
+  function workspace_sync() {
+      if (NOTE) {
+          return;
+      }
+      workspace_changes_mark();
+      if (workspace_changes_take()) {
+          save();
+      }
+      if (document.hidden) {
+          return;
+      }
+      if (is_workspace_deleted) {
+          workspace_leave();
+          return;
+      }
+      workspace_draw();
+  }
+
+  /* the open workspace was deleted in another tab: what is typed into it would be kept nowhere */
+  function workspace_leave() {
+      const name = S.title;
+      const workspaces = workspaces_read();
+      const next = workspaces.list.find(v => v.id === workspaces.active) || workspaces.list[0];
+      workspace_delete_close();
+      workspace_open(next.id);
+      showToast(`“${name}” was deleted in another tab`);
+  }
+
+  function workspace_draw() {
+      if (workspace_file_drawn) {
+          workspace_file_draw(workspace_file_drawn);
+          workspace_file_drawn = null;
+      }
+      if (!is_workspace_outdated) {
+          return;
+      }
+      is_workspace_outdated = false;
+
+      /* a name being typed stays: that part is drawn again when it is done */
+      if (!titleEditing) {
+          renderTitle();
+      }
+      if (!document.querySelector('#tree [data-rninput]')) {
+          renderTree();
+      }
+      if (!headerRenaming) {
+          renderEditorHeader();
+      }
+      renderFooter();
+      syncEditorReadonly();
+      applyLayout();
+  }
+
+  function workspace_file_draw(before) {
+      const file = activeFile() || {};
+      const is_same = !!file.id && (file.id === before.id) && (file.name === before.name);
+      clearTimeout(previewTimer);
+      if (cm && is_same && !before.binary && !previewOnly(file)) {
+          editor_text_put(file.content);
+          previewTimer = setTimeout(updatePreview, 450); /* as for what is typed here */
+          return;
+      }
+
+      /* at once: what is done in an editor of drawings or JSON that still shows the old file would undo the new one */
+      loadActiveIntoEditor();
+      excaliState = null; /* its editor loads the same drawing again only so */
+      updatePreview();
+  }
+
+  /* puts another tab's text in as one edit: the cursor, the scroll and the undo stay */
+  function editor_text_put(content) {
+      let head = 0;
+      let tail = 0;
+
+      const old = cm.getValue();
+      const text = CodeMirror.splitLines(content).join('\n').replace(/\t/g, '    '); /* as the editor keeps it */
+      const size = Math.min(old.length, text.length);
+      while ((head < size) && (old[head] === text[head])) {
+          ++head;
+      }
+      while ((tail < (size - head)) && (old[old.length - tail - 1] === text[text.length - tail - 1])) {
+          ++tail;
+      }
+      loadingEditor = true;
+      cm.replaceRange(text.slice(head, text.length - tail), cm.posFromIndex(head), cm.posFromIndex(old.length - tail));
+      loadingEditor = false;
+  }
+
+  /* a reload opens in this tab what it had open: the storage has that of the tab that saved last. A tab that comes by
+     a link opens that of the storage: practice.html names there the solution it has just saved */
+  function tab_read() {
+      const [visit] = performance.getEntriesByType('navigation');
+      if (!visit || (visit.type === 'navigate')) {
+          return {};
+      }
+      try {
+          return JSON.parse(sessionStorage.getItem(TAB_SS)) || {};
+      }
+      catch {
+          return {};
+      }
+  }
+
+  function tab_write() {
+      try {
+          sessionStorage.setItem(TAB_SS, JSON.stringify({workspace_id, file_id: S.activeId}));
+      }
+      catch {
+          /* a reload opens what the last tab to save had open */
+      }
   }
 
   /* ---------- a page opened by its address: ?open=<address of an HTML file> ----------
@@ -1456,6 +1870,7 @@ isolation_start();
       const file = open_url_find(url.href, open_dir);
       const open_crc = crc32_from_text(made.content);
       if (!file) {
+          made.id = open_url_id_make(`${open_dir || ''} ${url.href}`);
           made.name = uniqueFileName(name, folder_id);
           made.folderId = folder_id;
           made.open_url = url.href;
@@ -1474,6 +1889,12 @@ isolation_start();
       }
   }
 
+  /* the same in every tab: what two of them open at the same moment is one snippet in the end */
+  function open_url_id_make(text) {
+      const id = `open_${crc32_from_text(text).toString(36)}`;
+      return (fileById(id) || folderById(id)) ? uid() : id;
+  }
+
   /* a page at the root of its site has no first part: its folder is named as the site */
   function open_url_folder_make(url) {
       const parts = url.pathname.split('/').slice(1, -1);
@@ -1482,7 +1903,7 @@ isolation_start();
       if (folder) {
           return folder;
       }
-      const out = {id: uid(), name, parentId: null, collapsed: false};
+      const out = {id: open_url_id_make(name), name, parentId: null, collapsed: false};
       S.folders.push(out);
       return out;
   }
@@ -2760,11 +3181,15 @@ isolation_start();
       +'var appState=Object.assign({},init.appState||{});delete appState.collaborators;appState.theme=THEME;'
       +'if(VP){appState.scrollX=VP.x;appState.scrollY=VP.y;appState.zoom={value:VP.z};}'
       +'var scene={elements:init.elements||[],appState:appState,files:init.files||{},scrollToContent:VP?false:true};'
-      +'var t=null,vt=null,lastJson=null;'
+      + 'var t=null,vt=null,lastJson=null,touched=false,post=null;'
       +'function onChange(elements,state,files){'
       +'if(RO)return;'
       +'clearTimeout(vt);vt=setTimeout(function(){try{parent.postMessage({__excali:1,fileId:FID,vx:state.scrollX,vy:state.scrollY,vz:(state.zoom&&state.zoom.value)||1},"*");}catch(_){}},400);'
-      +'clearTimeout(t);t=setTimeout(function(){var json;try{json=Ex.serializeAsJSON(elements,state,files,"local");}catch(e){return;}if(json===lastJson)return;lastJson=json;try{parent.postMessage({__excali:1,fileId:FID,json:json},"*");}catch(_){}}, 500);}'
+      + 'clearTimeout(t);post=function(){post=null;clearTimeout(t);var json;try{json=Ex.serializeAsJSON(elements,state,files,"local");}catch(e){return;}if(json===lastJson)return;lastJson=json;if(!touched)return;try{parent.postMessage({__excali:1,fileId:FID,json:json},"*");}catch(_){}};t=setTimeout(post,500);}'
+      /* Excalidraw changes a drawing by itself as it loads it: only what is done by hand is a change of the file. The
+         last of it goes out as the tab is left: another tab may have the same drawing open */
+      + '["pointerdown","keydown","paste","drop"].forEach(function(name){window.addEventListener(name,function(){touched=true;},true);});'
+      + 'document.addEventListener("visibilitychange",function(){if(document.hidden&&post)post();});'
       +'var api=null;function onAPI(a){api=a;setTimeout(function(){try{api.refresh();}catch(e){}},50);}'
       +'var root=RD.createRoot(document.getElementById(\"root\"));'
       +'root.render(R.createElement(Ex.Excalidraw,{initialData:scene,onChange:onChange,excalidrawAPI:onAPI,viewModeEnabled:RO,theme:THEME,UIOptions:{canvasActions:{loadScene:false,saveToActiveFile:false}}}));'
@@ -3286,8 +3711,9 @@ function error_from_call(fn)
           S.files.push(file);
       }
       S.folders.push(folder);
-      if (parent_id) {
-          folderById(parent_id).collapsed = false;
+      const parent = folderById(parent_id);
+      if (parent) {
+          parent.collapsed = false;
       }
       S.activeId = main.id;
       closeNewFileModal();
@@ -3339,11 +3765,27 @@ function error_from_call(fn)
     if(i<0) return;
     var e=S.trash.splice(i,1)[0];
     e.folders.forEach(function(fo){ if(fo.id===e.rootId && fo.parentId && !folderById(fo.parentId)) fo.parentId=null; });
-    e.folders.forEach(function(fo){ S.folders.push(fo); });
-    e.files.forEach(function(f){ S.files.push(f); });
+    for (const folder of e.folders) {
+      if (!folderById(folder.id)) {
+        S.folders.push(folder); /* made again since, it takes its files back */
+      }
+    }
+    for (const file of e.files) {
+      file_restore(file);
+    }
     if(e.files.length){ S.activeId=e.files[0].id; loadActiveIntoEditor(); updatePreview(); }
     save(); renderAll();
   }
+
+  /* a link and a topic of practice.html give their file the same id each time: made again since, it stays, and the one
+     out of the trash comes beside it */
+  function file_restore(file) {
+      if (fileById(file.id)) {
+          file.id = uid();
+      }
+      S.files.push(file);
+  }
+
   function restoreTrash(id){
     var ent=null; for(var k=0;k<S.trash.length;k++) if(S.trash[k].id===id){ ent=S.trash[k]; break; }
     if(!ent) return;
@@ -3361,7 +3803,10 @@ function error_from_call(fn)
   function restoreFile(id){
     var i=-1; for(var k=0;k<S.trash.length;k++) if(S.trash[k].id===id){i=k;break;}
     if(i<0) return;
-    var f=S.trash.splice(i,1)[0]; f.folderId=null; S.files.push(f); S.activeId=f.id;
+    const file = S.trash.splice(i, 1)[0];
+    file.folderId = null;
+    file_restore(file);
+    S.activeId = file.id;
     save(); loadActiveIntoEditor(); updatePreview(); renderAll();
   }
   function purgeFile(id){ S.trash=S.trash.filter(function(x){return x.id!==id;}); save(); renderAll(); }
@@ -4314,6 +4759,9 @@ function error_from_call(fn)
   document.getElementById('theme-btn').addEventListener('click', function(){ S.theme=S.theme==='dark'?'light':'dark'; try{ localStorage.setItem(THEME_LS, S.theme); }catch(e){} if(!NOTE) save(); theme_show(); });
   window.addEventListener('storage', theme_sync);
   window.addEventListener('pageshow', theme_sync);
+  window.addEventListener('storage', workspace_storage);
+  window.addEventListener('pageshow', workspace_sync);
+  document.addEventListener('visibilitychange', workspace_sync);
   document.getElementById('zip-btn').addEventListener('click', exportZip);
   document.getElementById('zip-import-btn').addEventListener('click', () => zip_import_pick(null));
   document.getElementById('zip-input').addEventListener('change', zip_input_change);
@@ -4499,6 +4947,9 @@ function error_from_call(fn)
   } else {
     workspaces_init();
     initState(workspace_state_load());
+    if (fileById(tab_read().file_id)) {
+      S.activeId = tab_read().file_id;
+    }
     const open_address = new URLSearchParams(location.search).get('open');
     open_url_loading = !!open_address;
     boot();

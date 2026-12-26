@@ -162,5 +162,4 @@ such a file back, in place of what is there, with an Undo.
 Each Submit also writes its code into the sandbox's workspace Practice, a
 folder for each group and a file for each topic and language, so the
 sandbox opens it beside the other snippets. With that workspace open in
-the sandbox at the same time, the sandbox's next save writes over the
-newer file.
+the sandbox at the same time, the new code shows there at once.
