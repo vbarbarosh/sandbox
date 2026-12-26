@@ -320,7 +320,7 @@ isolation_start();
       </div>
       <div class="search-wrap">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3-3"></path></svg>
-        <input type="text" id="search" placeholder="Search snippets">
+        <input type="text" id="search" placeholder="Search snippets" autocomplete="off">
         <button type="button" id="search-clear" aria-label="Clear search" hidden><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
       </div>
       <div class="tree" id="tree"></div>
@@ -1072,6 +1072,9 @@ isolation_start();
   /* a workspace with no state kept yet is an empty tree; the first one seeds the examples, as it always did */
   function workspace_state_load() {
       const state = load();
+      if (state) {
+          state.search = ''; /* the field starts empty: a search left in the state would hide files and not show why */
+      }
       if (state || (workspace_id === WORKSPACE_FIRST)) {
           return state;
       }
