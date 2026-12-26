@@ -1996,7 +1996,7 @@ isolation_start();
   /* a tab of its own has the sandbox's address, and with it every snippet: the page stays in a frame like the preview's */
   function render_open_url_tab(file) {
       const sandbox = document.getElementById('preview').getAttribute('sandbox');
-      const html = assetRuntime(file.content, file);
+      const html = `${PAGE_PLACES_JS}${assetRuntime(file.content, file)}`;
       return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(file.name)}</title><style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0}</style></head><body><iframe sandbox="${sandbox}" srcdoc="${esc(html)}"></iframe></body></html>`;
   }
 
@@ -2997,10 +2997,70 @@ isolation_start();
       document.getElementById('preview').srcdoc = injectConsole(php_note_doc(`Stopped after ${seconds} s: the page did not answer. Refresh runs it again`));
   }
 
+  /* ---------- a link to a place on the page ----------
+     a page in srcdoc reads its addresses by the sandbox's, so "#photo" would lead to the sandbox and load it into its
+     own preview. The page's own address is about:srcdoc: there the link is followed, after the page's own handlers.
+     page_places_main runs in the page, before its own scripts */
+  const PAGE_PLACES_JS = `${SO}(${page_places_main.toString()})();${SC}`;
+
+  function page_places_main() {
+      const PLACE_LINKS = 'a[*|href^="#"], area[href^="#"]';
+
+      /* a page with a base of its own goes where that one leads, as on any site */
+      function is_place_open(event) {
+          return !event.defaultPrevented && !document.querySelector('base[href]');
+      }
+
+      function place_click(event) {
+          const link = event.composedPath().find(v => v.matches && v.matches(PLACE_LINKS));
+          if (!link || !is_place_open(event) || !['', '_self'].includes(link.getAttribute('target') || '')) {
+              return;
+          }
+          event.preventDefault();
+          location.assign(`about:srcdoc${link.getAttribute('href') || link.getAttribute('xlink:href')}`);
+      }
+
+      function place_submit(event) {
+          const form = event.target;
+          const action = form.getAttribute('action') || '';
+          if (action.startsWith('#') && is_place_open(event)) {
+              form.setAttribute('action', `about:srcdoc${action}`);
+              setTimeout(() => form.setAttribute('action', action));
+          }
+      }
+
+      /* a handler that stops the click is the last to hear of it: the link is followed once that handler is done */
+      function event_patch(name) {
+          const run = Event.prototype[name];
+          Event.prototype[name] = function () {
+              run.call(this);
+              if (this.isTrusted && (this.type === 'click')) {
+                  queueMicrotask(() => place_click(this));
+              }
+          };
+      }
+
+      /* a router that keeps its page after the # */
+      function history_patch(name) {
+          const run = history[name];
+          history[name] = function (state, title, url) {
+              const address = String(url).startsWith('#') ? `about:srcdoc${url}` : url;
+              return run.call(history, state, title, address);
+          };
+      }
+
+      window.addEventListener('click', place_click);
+      window.addEventListener('submit', place_submit);
+      event_patch('stopPropagation');
+      event_patch('stopImmediatePropagation');
+      history_patch('pushState');
+      history_patch('replaceState');
+  }
+
   function injectConsole(html){
     var cap = SO + '(function(){var s=function(t,a){try{parent.postMessage({__sb:1,t:t,a:a.map(function(x){try{return (typeof x==="object"&&x!==null)?JSON.stringify(x):String(x)}catch(e){return String(x)}})},"*")}catch(e){}};["log","info","warn","error"].forEach(function(m){var o=console[m]?console[m].bind(console):function(){};console[m]=function(){s(m,[].slice.call(arguments));o.apply(null,arguments)}});window.addEventListener("error",function(e){s("error",[(e.message||"Error")+"  ("+(e.lineno||0)+":"+(e.colno||0)+")"])});window.addEventListener("unhandledrejection",function(e){s("error",["Unhandled rejection: "+((e.reason&&e.reason.message)||e.reason)])});var st;window.addEventListener("scroll",function(){clearTimeout(st);st=setTimeout(function(){try{parent.postMessage({__sbscroll:1,x:window.scrollX||0,y:window.scrollY||0},"*")}catch(e){}},100)},true);window.addEventListener("message",function(e){var d=e&&e.data;if(d&&d.__sbrestore===1){var dl=Date.now()+2000;(function r(){window.scrollTo(d.x||0,d.y||0);var ok=Math.abs((window.scrollY||0)-(d.y||0))<2||(window.scrollY||0)>=(document.documentElement.scrollHeight-window.innerHeight-2);if(!ok&&Date.now()<dl)requestAnimationFrame(r);})();}});})();' + SC;
     var themeJs = SO + 'window.addEventListener("message",function(e){var d=e&&e.data;if(d&&d.__sbtheme===1){var s=document.getElementById("__sbbase");if(s)s.textContent=":root{color-scheme:"+(d.dark?"dark":"light")+"}html{background:"+(d.dark?"#0d1014":"#ffffff")+";color:"+(d.dark?"#e7eaf0":"#1f2328")+"}"}});' + SC;
-    var inj = previewBaseStyle() + cap + themeJs + PAGE_BEAT_JS;
+    var inj = previewBaseStyle() + cap + themeJs + PAGE_BEAT_JS + PAGE_PLACES_JS;
     if(/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, function(m){return m+inj;});
     if(/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, function(m){return m+inj;});
     return inj + html;
